@@ -64,13 +64,15 @@ test('PostgreSQL persists unique confirmed tickets, atomic admission and leased 
             const claims = await Promise.all(Array.from({ length: 6 }, (_, index) => stores[index % 2].claimEmail(free.id, payload)));
             assert.equal(claims.filter(Boolean).length, 1);
             const claim = claims.find(Boolean);
+            assert.equal(claim.email_provider, 'resend');
             await stores[0].finishEmail(free.id, null, 'HTTP_503', claim.lease_token);
             assert.equal((await stores[0].byId(free.id)).email_state, 'failed');
             await assert.rejects(stores[0].correctRejectedEmail(free.booking_token, 'corrected@example.com', payload.from), /Only a confirmed/);
             await pools[0].pool.query(`UPDATE gala_ticket_registrations SET email_lease = now() - interval '1 second',
                 email_first_attempt = now() - interval '19 hours 59 minutes' WHERE id = $1`, [free.id]);
-            const retry = await stores[1].claimEmail(free.id, { ...payload, text: 'Changed payload must not replace the original' });
+            const retry = await stores[1].claimEmail(free.id, { ...payload, text: 'Changed payload must not replace the original' }, 'gmail');
             assert.deepEqual(retry.email_payload, payload);
+            assert.equal(retry.email_provider, 'resend');
             assert.equal(retry.email_key, claim.email_key);
             await stores[0].finishEmail(free.id, 'stale-worker', null, claim.lease_token);
             assert.equal((await stores[0].byId(free.id)).email_state, 'sending');
@@ -78,6 +80,10 @@ test('PostgreSQL persists unique confirmed tickets, atomic admission and leased 
             assert.equal((await stores[0].byId(free.id)).email_state, 'accepted');
             assert.equal(await stores[0].claimEmail(free.id, payload), null);
             await assert.rejects(stores[0].correctRejectedEmail(free.booking_token, 'corrected@example.com', payload.from), /Only a confirmed/);
+            await pools[0].pool.query('UPDATE gala_ticket_registrations SET email_provider = NULL WHERE id = $1', [free.id]);
+            await stores[0].initialize();
+            assert.equal((await stores[0].byId(free.id)).email_provider, 'resend');
+            assert.equal((await stores[0].byId(free.id)).email_state, 'accepted');
 
             const correction = await stores[0].begin({ ...freeInput, idempotencyKey: randomUUID() }, 0);
             await stores[0].attachOrder(correction.id, { orderId: 'test-email-correction' });
@@ -89,7 +95,7 @@ test('PostgreSQL persists unique confirmed tickets, atomic admission and leased 
             await stores[0].finishEmail(correction.id, null, 'HTTP_403', rejectedClaim.lease_token);
             await assert.rejects(stores[0].correctRejectedEmail(correction.booking_token, payload.to[0], payload.from), /already targets/);
             const corrections = await Promise.allSettled(Array.from({ length: 6 }, (_, index) =>
-                stores[index % 2].correctRejectedEmail(correction.booking_token, 'corrected@example.com', 'new-sender@example.com')));
+                stores[index % 2].correctRejectedEmail(correction.booking_token, 'corrected@example.com', 'new-sender@example.com', 'gmail')));
             assert.equal(corrections.filter(attempt => attempt.status === 'fulfilled').length, 1);
             for (const attempt of corrections.filter(attempt => attempt.status === 'rejected')) assert.equal(attempt.reason.status, 409);
             const corrected = await stores[0].byId(correction.id);
@@ -98,6 +104,7 @@ test('PostgreSQL persists unique confirmed tickets, atomic admission and leased 
             assert.equal(corrected.order_id, 'test-email-correction');
             assert.deepEqual(await stores[1].tickets(correction.id), correctionTickets);
             assert.equal(corrected.email_state, 'pending');
+            assert.equal(corrected.email_provider, 'gmail');
             assert.notEqual(corrected.email_key, rejectedClaim.email_key);
             assert.equal(corrected.email_first_attempt, null);
             assert.deepEqual(corrected.email_payload, { ...rejectedPayload, from: 'new-sender@example.com', to: ['corrected@example.com'] });
@@ -106,16 +113,45 @@ test('PostgreSQL persists unique confirmed tickets, atomic admission and leased 
             assert.equal(corrected.email_history[0].key, rejectedClaim.email_key);
             assert.deepEqual(corrected.email_history[0].payload, rejectedPayload);
             assert.equal(corrected.email_history[0].error, 'HTTP_403');
+            assert.equal(corrected.email_history[0].provider, 'resend');
             const publicBooking = await stores[1].booking(correction.booking_token);
             assert.equal(publicBooking.email_history, undefined);
             assert.equal(publicBooking.email_payload, undefined);
             const correctedClaim = await stores[1].claimEmail(correction.id, rejectedPayload);
+            assert.equal(correctedClaim.email_provider, 'gmail');
             assert.deepEqual(correctedClaim.email_payload, corrected.email_payload);
             await stores[0].finishEmail(correction.id, 'stale-rejected-worker', null, rejectedClaim.lease_token);
             assert.equal((await stores[1].byId(correction.id)).email_state, 'sending');
             await stores[1].finishEmail(correction.id, 'corrected-email-accepted', null, correctedClaim.lease_token);
             assert.equal((await stores[0].byId(correction.id)).email_state, 'accepted');
             await assert.rejects(stores[0].correctRejectedEmail(correction.booking_token, 'another@example.com', payload.from), /Only a confirmed/);
+
+            const gmail = await stores[0].begin({ ...freeInput, idempotencyKey: randomUUID() }, 0);
+            await stores[0].attachOrder(gmail.id, { orderId: 'test-gmail-uncertain' });
+            await stores[0].confirm(gmail.id, 'free');
+            const gmailClaim = await stores[0].claimEmail(gmail.id, payload, 'gmail');
+            assert.equal(gmailClaim.email_provider, 'gmail');
+            assert.equal(await stores[1].claimEmail(gmail.id, payload, 'gmail'), null);
+            assert.equal((await stores[1].byId(gmail.id)).email_state, 'sending');
+            await pools[0].pool.query("UPDATE gala_ticket_registrations SET email_lease = now() - interval '1 second' WHERE id = $1", [gmail.id]);
+            assert.equal(await stores[1].claimEmail(gmail.id, payload, 'gmail'), null);
+            assert.equal((await stores[0].byId(gmail.id)).email_state, 'review');
+            assert.equal((await stores[0].byId(gmail.id)).email_error, 'GMAIL_DELIVERY_UNCERTAIN');
+            assert.equal(await stores[0].claimEmail(gmail.id, payload, 'gmail'), null);
+            assert.ok(!(await stores[0].emailQueue()).includes(gmail.id));
+
+            const rejectedGmail = await stores[0].begin({ ...freeInput, idempotencyKey: randomUUID() }, 0);
+            await stores[0].attachOrder(rejectedGmail.id, { orderId: 'test-gmail-rejected' });
+            await stores[0].confirm(rejectedGmail.id, 'free');
+            const firstGmail = await stores[0].claimEmail(rejectedGmail.id, payload, 'gmail');
+            await stores[0].finishEmail(rejectedGmail.id, null, 'GMAIL_HTTP_429', firstGmail.lease_token);
+            await pools[0].pool.query("UPDATE gala_ticket_registrations SET email_lease = now() - interval '1 second' WHERE id = $1", [rejectedGmail.id]);
+            const secondGmail = await stores[1].claimEmail(rejectedGmail.id, { ...payload, text: 'Must remain frozen' }, 'resend');
+            assert.equal(secondGmail.email_provider, 'gmail');
+            assert.deepEqual(secondGmail.email_payload, payload);
+            await stores[1].finishEmail(rejectedGmail.id, null, 'GMAIL_DELIVERY_UNCERTAIN', secondGmail.lease_token, true);
+            assert.equal((await stores[0].byId(rejectedGmail.id)).email_state, 'review');
+            assert.equal(await stores[0].claimEmail(rejectedGmail.id, payload, 'gmail'), null);
 
             const expired = await stores[0].begin({ ...freeInput, adults: 10, children: 0, idempotencyKey: randomUUID() }, 0);
             await stores[0].attachOrder(expired.id, { orderId: 'test-expired-email' });

@@ -22,7 +22,8 @@
     }
 
     function staffControls() {
-        const correctable = booking && ['free', 'paid'].includes(booking.state) && booking.email_state === 'failed';
+        const correctable = booking && ['free', 'paid'].includes(booking.state) && booking.email_state === 'failed' &&
+            (booking.email_provider || 'resend') === 'resend';
         element('staffSection').hidden = !ticket && !correctable && !authenticated;
         element('staffLogin').hidden = authenticated;
         element('logout').hidden = !authenticated;

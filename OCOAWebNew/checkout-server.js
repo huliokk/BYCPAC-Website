@@ -32,21 +32,33 @@ function loadConfig(env) {
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be between 1 and 65535.');
     if (env.ENABLE_TICKETS && !['true', 'false'].includes(env.ENABLE_TICKETS)) throw new Error('ENABLE_TICKETS must be true or false.');
     const ticketsEnabled = env.ENABLE_TICKETS === 'true';
+    const emailProvider = env.TICKET_EMAIL_PROVIDER || 'resend';
+    if (!['resend', 'gmail'].includes(emailProvider)) throw new Error('TICKET_EMAIL_PROVIDER must be resend or gmail.');
+    const emailFrom = emailProvider === 'gmail' ? env.GMAIL_ADDRESS : env.TICKET_EMAIL_FROM;
     if (ticketsEnabled) {
         if (env.SQUARE_ENVIRONMENT !== 'sandbox') throw new Error('QR tickets are enabled only for sandbox development.');
-        if (!env.COUPON_DATABASE_URL || !env.SQUARE_WEBHOOK_SIGNATURE_KEY || !env.RESEND_API_KEY || !env.TICKET_EMAIL_FROM) {
-            throw new Error('QR tickets require the database, Square webhook signature key, Resend API key and sender email.');
+        if (!env.COUPON_DATABASE_URL || !env.SQUARE_WEBHOOK_SIGNATURE_KEY) {
+            throw new Error('QR tickets require the database and Square webhook signature key.');
+        }
+        if (emailProvider === 'resend' && (!env.RESEND_API_KEY || !emailFrom)) {
+            throw new Error('Resend ticket emails require the Resend API key and sender email.');
+        }
+        if (emailProvider === 'gmail' && (!env.GMAIL_ADDRESS || !env.GOOGLE_OAUTH_CLIENT_ID ||
+            !env.GOOGLE_OAUTH_CLIENT_SECRET || !env.GMAIL_REFRESH_TOKEN)) {
+            throw new Error('Gmail ticket emails require GMAIL_ADDRESS, GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET and GMAIL_REFRESH_TOKEN.');
         }
         if (!env.TICKET_STAFF_PASSWORD || env.TICKET_STAFF_PASSWORD.length < 16 || env.TICKET_STAFF_PASSWORD.length > 256) {
             throw new Error('Set a private TICKET_STAFF_PASSWORD with 16–256 characters.');
         }
-        if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(env.TICKET_EMAIL_FROM)) throw new Error('TICKET_EMAIL_FROM must be a sender email address.');
+        if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(emailFrom)) throw new Error('The ticket sender must be a plain email address.');
     }
     return { environment: env.SQUARE_ENVIRONMENT, accessToken: env.SQUARE_ACCESS_TOKEN,
         locationId: env.SQUARE_LOCATION_ID, publicOrigin: url.origin, port,
         couponDatabaseUrl: env.COUPON_DATABASE_URL,
         ticketsEnabled, webhookKey: env.SQUARE_WEBHOOK_SIGNATURE_KEY, staffPassword: env.TICKET_STAFF_PASSWORD,
-        resendKey: env.RESEND_API_KEY, emailFrom: env.TICKET_EMAIL_FROM,
+        resendKey: env.RESEND_API_KEY, emailFrom, emailProvider,
+        gmailAddress: env.GMAIL_ADDRESS, googleClientId: env.GOOGLE_OAUTH_CLIENT_ID,
+        googleClientSecret: env.GOOGLE_OAUTH_CLIENT_SECRET, gmailRefreshToken: env.GMAIL_REFRESH_TOKEN,
         listenHost: local ? '127.0.0.1' : '0.0.0.0' };
 }
 
@@ -99,7 +111,8 @@ function createServer(config, squareFetch = fetch, couponStore, ticketService) {
         if (req.method === 'GET' && url.pathname === '/health') return json(200, { status: 'ok' });
         if (req.method === 'GET' && url.pathname === '/api/checkout-config') {
             return json(200, { ticketPricingVersion: 1, ...livePricing, environment: config.environment,
-                ...(couponStore ? { couponEnabled: true } : {}), ...(ticketService ? { ticketsEnabled: true } : {}) });
+                ...(couponStore ? { couponEnabled: true } : {}),
+                ...(ticketService ? { ticketsEnabled: true, ticketEmailProvider: config.emailProvider } : {}) });
         }
         if (req.method === 'GET' && (ticketApi || bookingApi || url.pathname === '/api/staff/session')) {
             if (!ticketService) return json(503, { error: 'QR tickets are not enabled.' });

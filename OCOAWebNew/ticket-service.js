@@ -6,6 +6,7 @@ const QRCode = require('qrcode');
 const { livePricing, validSelection, amountCents, createPaymentLink, verifyOrder } = require('./ticket-order');
 const { couponCode, validContact, normalizeRegistration, registerWithCoupon } = require('./coupon-registration');
 const { couponError } = require('./coupon-store');
+const { createStoredGmailSender } = require('./gmail-oauth');
 
 const validToken = value => typeof value === 'string' && /^[0-9a-f]{48}$/.test(value);
 
@@ -34,12 +35,13 @@ function isStaff(config, cookie, now = Date.now()) {
 }
 
 class TicketService {
-    constructor(config, store, couponStore, squareFetch = fetch, emailFetch = fetch) {
+    constructor(config, store, couponStore, squareFetch = fetch, emailFetch = fetch, gmailSender) {
         this.config = config;
         this.store = store;
         this.couponStore = couponStore;
         this.squareFetch = squareFetch;
         this.emailFetch = emailFetch;
+        this.gmailSender = gmailSender || (config.gmailRefreshToken ? createStoredGmailSender(config) : null);
         this.emailWorkerRunning = false;
     }
 
@@ -191,34 +193,52 @@ class TicketService {
             /[<>\x00-\x1f\x7f]/.test(email)) {
             throw couponError('Enter a valid recipient and confirm that every prior attempt was rejected in Resend logs. Do not resend an uncertain delivery.');
         }
-        return this.store.correctRejectedEmail(bookingToken, email, this.config.emailFrom);
+        return this.store.correctRejectedEmail(bookingToken, email, this.config.emailFrom, this.config.emailProvider || 'resend');
     }
 
     async deliverEmail(id) {
         const registration = await this.store.byId(id);
         if (!registration || !['free', 'paid'].includes(registration.state) ||
             !['pending', 'failed', 'sending'].includes(registration.email_state)) return;
+        const provider = registration.email_provider || this.config.emailProvider || 'resend';
         const payload = registration.email_payload || await this.emailPayload(registration);
-        const claimed = await this.store.claimEmail(id, payload);
+        const claimed = await this.store.claimEmail(id, payload, provider);
         if (!claimed) return;
         let providerId;
         let failure;
+        let review = false;
         try {
-            const response = await this.emailFetch('https://api.resend.com/emails', {
-                method: 'POST',
-                headers: { Authorization: `Bearer ${this.config.resendKey}`, 'Content-Type': 'application/json',
-                    'Idempotency-Key': claimed.email_key },
-                body: JSON.stringify(claimed.email_payload), signal: AbortSignal.timeout(15000)
-            });
-            if (!response.ok) throw new Error(`HTTP_${response.status}`);
-            const result = await response.json();
-            if (typeof result.id !== 'string' || !result.id) throw new Error('INVALID_EMAIL_RESPONSE');
-            providerId = result.id;
+            if (claimed.email_provider === 'gmail') {
+                if (!this.gmailSender) {
+                    const error = new Error('Gmail configuration is missing.');
+                    error.code = 'GMAIL_CONFIG_MISSING';
+                    throw error;
+                }
+                providerId = await this.gmailSender.sendMail(claimed.email_payload, claimed.email_key);
+            } else {
+                if (!this.config.resendKey) throw new Error('RESEND_CONFIG_MISSING');
+                const response = await this.emailFetch('https://api.resend.com/emails', {
+                    method: 'POST',
+                    headers: { Authorization: `Bearer ${this.config.resendKey}`, 'Content-Type': 'application/json',
+                        'Idempotency-Key': claimed.email_key },
+                    body: JSON.stringify(claimed.email_payload), signal: AbortSignal.timeout(15000)
+                });
+                if (!response.ok) throw new Error(`HTTP_${response.status}`);
+                const result = await response.json();
+                if (typeof result.id !== 'string' || !result.id) throw new Error('INVALID_EMAIL_RESPONSE');
+                providerId = result.id;
+            }
         } catch (error) {
-            failure = /^HTTP_\d{3}$/.test(error.message) ? error.message : 'EMAIL_NOT_CONFIRMED';
+            if (claimed.email_provider === 'gmail') {
+                failure = typeof error.code === 'string' && /^GMAIL_[A-Z0-9_]+$/.test(error.code)
+                    ? error.code : 'GMAIL_DELIVERY_UNCERTAIN';
+                review = error.deliveryUncertain === true || failure === 'GMAIL_DELIVERY_UNCERTAIN';
+            } else {
+                failure = /^HTTP_\d{3}$/.test(error.message) ? error.message : 'EMAIL_NOT_CONFIRMED';
+            }
             console.error('Ticket email was not confirmed:', failure);
         }
-        await this.store.finishEmail(id, providerId || null, failure || null, claimed.lease_token);
+        await this.store.finishEmail(id, providerId || null, failure || null, claimed.lease_token, review);
     }
 
     async deliverPendingEmails() {

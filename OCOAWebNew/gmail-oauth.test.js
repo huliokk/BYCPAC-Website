@@ -2,7 +2,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { createGmailSender } = require('./gmail-oauth');
+const { createGmailSender, createStoredGmailSender } = require('./gmail-oauth');
 
 const config = { gmailAddress: 'sender@example.test', googleClientId: 'client', googleClientSecret: 'secret' };
 const scope = 'https://www.googleapis.com/auth/gmail.send';
@@ -88,4 +88,58 @@ test('rejects invalid state and an unexpected Google account', async () => {
     await missingScope.sender.start(3000);
     await assert.rejects(missingScope.sender.complete(missingScope.authOptions().state, 'code', 3000), /required email permission/);
     assert.equal(missingScope.sender.ready(), false);
+});
+
+test('stored Gmail authorization verifies the sender and composes QR attachments without SMTP', async () => {
+    const calls = [];
+    const payload = { from: config.gmailAddress, to: ['buyer@yahoo.example'], subject: 'Gala QRs',
+        text: 'Sandbox test tickets', attachments: [{ filename: 'gala-adult-1.png', content: Buffer.from('PNG test').toString('base64') }] };
+    const sender = createStoredGmailSender({ ...config, gmailRefreshToken: 'private-test-refresh' }, {
+        makeClient: settings => {
+            assert.equal(settings.transporterOptions.timeout, 15000);
+            return { setCredentials: tokens => assert.deepEqual(tokens, { refresh_token: 'private-test-refresh' }),
+                getAccessToken: async () => ({ token: 'private-test-access' }) };
+        },
+        fetch: async (url, options) => {
+            calls.push({ url, options });
+            return new Response(JSON.stringify(url.includes('userinfo')
+                ? { email: config.gmailAddress, email_verified: true } : { id: 'gmail-ticket-id' }));
+        }
+    });
+    assert.equal(await sender.sendMail(payload, 'test-delivery-key'), 'gmail-ticket-id');
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].url, 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send');
+    const mime = Buffer.from(JSON.parse(calls[1].options.body).raw, 'base64url').toString();
+    assert.match(mime, /To: buyer@yahoo\.example/);
+    assert.match(mime, /Message-ID: <gala-test-delivery-key@example\.test>/);
+    assert.match(mime, /filename=gala-adult-1\.png|filename="gala-adult-1\.png"/);
+    assert.match(mime, new RegExp(payload.attachments[0].content));
+});
+
+test('stored Gmail delivery distinguishes safe rejection from an uncertain send and never sends from another account', async () => {
+    const payload = { from: config.gmailAddress, to: ['buyer@example.test'], subject: 'Test', text: 'Test', attachments: [] };
+    for (const scenario of ['mismatch', 'authorization', 403, 429, 500, 'timeout', 'invalid-response']) {
+        let sends = 0;
+        const sender = createStoredGmailSender({ ...config, gmailRefreshToken: 'private-test-refresh' }, {
+            makeClient: () => ({ setCredentials: () => {}, getAccessToken: async () => {
+                if (scenario === 'authorization') throw new Error('Private provider error must not be logged.');
+                return { token: 'access' };
+            } }),
+            compose: async () => Buffer.from('MIME'),
+            fetch: async url => {
+                if (url.includes('userinfo')) return new Response(JSON.stringify({ email_verified: true,
+                    email: scenario === 'mismatch' ? 'other@example.test' : config.gmailAddress }));
+                sends++;
+                if (scenario === 'timeout') throw new Error('Network response lost.');
+                return new Response(JSON.stringify(scenario === 'invalid-response' ? {} : { error: 'rejected' }),
+                    { status: typeof scenario === 'number' ? scenario : 200 });
+            }
+        });
+        await assert.rejects(sender.sendMail(payload, 'delivery-key'), error => {
+            assert.equal(error.deliveryUncertain === true, [500, 'timeout', 'invalid-response'].includes(scenario));
+            assert.match(error.code, /^GMAIL_/);
+            return true;
+        });
+        assert.equal(sends, ['mismatch', 'authorization'].includes(scenario) ? 0 : 1);
+    }
 });

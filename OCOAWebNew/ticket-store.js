@@ -54,7 +54,11 @@ class TicketStore {
                 UNIQUE (registration_id, ordinal)
             );
             ALTER TABLE gala_ticket_registrations
-                ADD COLUMN IF NOT EXISTS email_history JSONB NOT NULL DEFAULT '[]'::jsonb`);
+                ADD COLUMN IF NOT EXISTS email_history JSONB NOT NULL DEFAULT '[]'::jsonb;
+            ALTER TABLE gala_ticket_registrations
+                ADD COLUMN IF NOT EXISTS email_provider TEXT CHECK (email_provider IN ('resend','gmail'));
+            UPDATE gala_ticket_registrations SET email_provider = 'resend'
+                WHERE email_provider IS NULL AND email_payload IS NOT NULL`);
     }
 
     async transaction(run) {
@@ -173,7 +177,7 @@ class TicketStore {
     }
 
     async booking(bookingToken) {
-        const result = await this.pool.query(`SELECT id,state,order_id,adults,children,donation_cents,expected_cents,payment_status,email_state
+        const result = await this.pool.query(`SELECT id,state,order_id,adults,children,donation_cents,expected_cents,payment_status,email_state,email_provider
             FROM gala_ticket_registrations WHERE booking_token = $1 AND campaign = $2`, [bookingToken, this.campaign]);
         if (!result.rows.length) return null;
         return { ...result.rows[0], tickets: await this.tickets(result.rows[0].id) };
@@ -208,7 +212,8 @@ class TicketStore {
         return result.rows.map(row => row.id);
     }
 
-    async correctRejectedEmail(bookingToken, email, from) {
+    async correctRejectedEmail(bookingToken, email, from, provider = 'resend') {
+        if (!['resend', 'gmail'].includes(provider)) throw new Error('Invalid ticket email provider.');
         return this.transaction(async client => {
             const result = await client.query(`SELECT * FROM gala_ticket_registrations
                 WHERE booking_token = $1 AND campaign = $2 FOR UPDATE`, [bookingToken, this.campaign]);
@@ -219,29 +224,39 @@ class TicketStore {
                 throw couponError('Only a confirmed registration with a rejected HTTP 403 email can be corrected. Do not resend accepted, active or uncertain deliveries.', 409);
             }
             const previous = registration.email_payload;
-            if (previous.from === from && Array.isArray(previous.to) && previous.to.length === 1 && previous.to[0] === email) {
+            if (registration.email_provider === provider && previous.from === from &&
+                Array.isArray(previous.to) && previous.to.length === 1 && previous.to[0] === email) {
                 throw couponError('This email already targets that address. Normal retries preserve its existing delivery key.', 409);
             }
             const payload = { ...previous, from, to: [email] };
             await client.query(`UPDATE gala_ticket_registrations SET
                 email_history = email_history || jsonb_build_array(jsonb_build_object(
                     'corrected_at',now(),'previous_attempts_rejected',true,'key',email_key,
-                    'payload',email_payload,'first_attempt',email_first_attempt,'error',email_error)),
+                    'payload',email_payload,'provider',email_provider,'first_attempt',email_first_attempt,'error',email_error)),
                 email_payload = $2::jsonb,email_key = $3,email_first_attempt = NULL,email_lease = NULL,
-                email_id = NULL,email_error = NULL,email_state = 'pending' WHERE id = $1`,
-            [registration.id, JSON.stringify(payload), randomUUID()]);
+                email_id = NULL,email_error = NULL,email_state = 'pending',email_provider = $4 WHERE id = $1`,
+            [registration.id, JSON.stringify(payload), randomUUID(), provider]);
             return { emailState: 'pending' };
         });
     }
 
-    async claimEmail(id, payload) {
+    async claimEmail(id, payload, provider = 'resend') {
+        if (!['resend', 'gmail'].includes(provider)) throw new Error('Invalid ticket email provider.');
         const result = await this.pool.query(`UPDATE gala_ticket_registrations SET email_state = 'sending',
             email_payload = COALESCE(email_payload,$2::jsonb), email_first_attempt = COALESCE(email_first_attempt,now()),
+            email_provider = COALESCE(email_provider,$4),
             email_lease = now() + interval '2 minutes' WHERE id = $1 AND campaign = $3 AND state IN ('free','paid')
             AND email_state IN ('pending','failed','sending') AND (email_lease IS NULL OR email_lease < now())
+            AND (COALESCE(email_provider,$4) = 'resend' OR email_state <> 'sending')
             AND (email_first_attempt IS NULL OR email_first_attempt > now() - interval '20 hours')
-            RETURNING email_payload,email_key,email_lease::text AS lease_token`, [id, JSON.stringify(payload), this.campaign]);
+            RETURNING email_payload,email_key,email_provider,email_lease::text AS lease_token`,
+        [id, JSON.stringify(payload), this.campaign, provider]);
         if (result.rows.length) return result.rows[0];
+        const uncertain = await this.pool.query(`UPDATE gala_ticket_registrations
+            SET email_state = 'review',email_error = 'GMAIL_DELIVERY_UNCERTAIN'
+            WHERE id = $1 AND campaign = $2 AND email_provider = 'gmail' AND email_state = 'sending'
+            AND (email_lease IS NULL OR email_lease < now()) RETURNING id`, [id, this.campaign]);
+        if (uncertain.rowCount) console.error('Gmail ticket delivery needs organizer review: its sending lease expired.');
         const expired = await this.pool.query(`UPDATE gala_ticket_registrations SET email_state = 'review',email_error = 'RETRY_WINDOW_EXPIRED'
             WHERE id = $1 AND campaign = $2 AND email_state IN ('pending','failed','sending')
             AND email_first_attempt <= now() - interval '20 hours' RETURNING id`, [id, this.campaign]);
@@ -249,11 +264,12 @@ class TicketStore {
         return null;
     }
 
-    async finishEmail(id, providerId, errorCode, leaseToken) {
-        const result = await this.pool.query(`UPDATE gala_ticket_registrations SET email_state = $2,email_id = $3,email_error = $4,
-            email_lease = CASE WHEN $4::text IS NULL THEN NULL ELSE now() + interval '1 minute' END
+    async finishEmail(id, providerId, errorCode, leaseToken, review = false) {
+        const result = await this.pool.query(`UPDATE gala_ticket_registrations
+            SET email_state = CASE WHEN $7 THEN 'review' ELSE $2 END,email_id = $3,email_error = $4,
+            email_lease = CASE WHEN $7 OR $4::text IS NULL THEN NULL ELSE now() + interval '1 minute' END
             WHERE id = $1 AND campaign = $5 AND email_state = 'sending' AND email_lease = $6::timestamptz`,
-        [id, errorCode ? 'failed' : 'accepted', providerId, errorCode, this.campaign, leaseToken]);
+        [id, errorCode ? 'failed' : 'accepted', providerId, errorCode, this.campaign, leaseToken, review]);
         if (!result.rowCount) console.error('Ticket email outcome was not saved: its lease changed.');
     }
 }

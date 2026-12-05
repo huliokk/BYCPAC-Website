@@ -8,6 +8,7 @@ const jsQR = require('jsqr');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { TicketService, validSignature, staffCookie, isStaff } = require('./ticket-service');
+const { createStoredGmailSender } = require('./gmail-oauth');
 const { createServer, loadConfig } = require('./checkout-server');
 const { couponError } = require('./coupon-store');
 
@@ -58,16 +59,18 @@ function fixture() {
         paymentStatus: async (id, status) => { registration.payment_status = status; },
         block: async (id, state) => { registration.state = state; },
         tickets: async () => tickets,
-        claimEmail: async (id, payload) => {
+        claimEmail: async (id, payload, provider = 'resend') => {
             if (registration.email_lease) return null;
             registration.email_payload ||= payload;
+            registration.email_provider ||= provider;
             registration.email_lease = 'lease-test';
             registration.email_state = 'sending';
-            return { email_payload: registration.email_payload, email_key: registration.email_key, lease_token: 'lease-test' };
+            return { email_payload: registration.email_payload, email_key: registration.email_key,
+                email_provider: registration.email_provider, lease_token: 'lease-test' };
         },
-        finishEmail: async (id, providerId, errorCode, lease) => {
+        finishEmail: async (id, providerId, errorCode, lease, review = false) => {
             assert.equal(lease, registration.email_lease);
-            registration.email_state = errorCode ? 'failed' : 'accepted';
+            registration.email_state = review ? 'review' : errorCode ? 'failed' : 'accepted';
             registration.email_id = providerId;
         }
     };
@@ -258,7 +261,74 @@ test('email correction requires a private booking token, valid recipient and exp
     await assert.rejects(service.correctRejectedEmail('../invalid', body), /valid recipient/);
     assert.equal(calls.length, 0);
     assert.deepEqual(await service.correctRejectedEmail(token, body), { emailState: 'pending' });
-    assert.deepEqual(calls, [[token, 'corrected@example.com', config.emailFrom]]);
+    assert.deepEqual(calls, [[token, 'corrected@example.com', config.emailFrom, 'resend']]);
+});
+
+test('Gmail sends existing QR attachments, preserves provider ownership and stops after ambiguous delivery', async () => {
+    for (const uncertain of [false, true]) {
+        const { store, registration, tickets } = fixture();
+        Object.assign(registration, { state: 'paid', order_id: 'order-1', email_state: 'pending' });
+        let sends = 0;
+        const service = new TicketService({ ...config, emailProvider: 'gmail' }, store, null, undefined,
+            async () => { throw new Error('Gmail must not use Resend.'); }, {
+                sendMail: async (payload, key) => {
+                    sends++;
+                    assert.equal(key, registration.email_key);
+                    assert.deepEqual(payload.to, [input.registrantEmail]);
+                    assert.equal(payload.attachments.length, tickets.length);
+                    for (let index = 0; index < tickets.length; index++) {
+                        assert.equal(decoded(Buffer.from(payload.attachments[index].content, 'base64')),
+                            `${config.publicOrigin}/ticket/${tickets[index].token}`);
+                    }
+                    if (uncertain) {
+                        const error = new Error('Unconfirmed Gmail delivery.');
+                        error.code = 'GMAIL_DELIVERY_UNCERTAIN';
+                        error.deliveryUncertain = true;
+                        throw error;
+                    }
+                    return 'gmail-ticket-accepted';
+                }
+            });
+        await service.deliverEmail(registration.id);
+        await service.deliverEmail(registration.id);
+        assert.equal(registration.email_provider, 'gmail');
+        assert.equal(registration.email_state, uncertain ? 'review' : 'accepted');
+        assert.equal(sends, 1);
+    }
+    const { store, registration } = fixture();
+    Object.assign(registration, { state: 'free', order_id: 'order-1', email_state: 'failed',
+        email_provider: 'resend', email_payload: { from: config.emailFrom, to: [input.registrantEmail] } });
+    let resendCalls = 0;
+    const service = new TicketService({ ...config, emailProvider: 'gmail' }, store, null, undefined,
+        async () => { resendCalls++; return json({ id: 'legacy-resend' }); },
+        { sendMail: async () => { throw new Error('Never migrate an attempted Resend delivery automatically.'); } });
+    await service.deliverEmail(registration.id);
+    assert.equal(resendCalls, 1);
+    assert.equal(registration.email_provider, 'resend');
+});
+
+test('the Gmail API MIME message contains every independently readable ticket QR', async () => {
+    const { store, registration, tickets } = fixture();
+    Object.assign(registration, { state: 'free', order_id: 'order-1', email_state: 'pending' });
+    let mime;
+    const gmailSender = createStoredGmailSender({ ...config, gmailAddress: config.emailFrom, gmailRefreshToken: 'test-refresh' }, {
+        makeClient: () => ({ setCredentials: () => {}, getAccessToken: async () => ({ token: 'test-access' }) }),
+        fetch: async (url, options) => {
+            if (url.includes('userinfo')) return json({ email: config.emailFrom, email_verified: true });
+            mime = Buffer.from(JSON.parse(options.body).raw, 'base64url').toString();
+            return json({ id: 'gmail-mime-accepted' });
+        }
+    });
+    const service = new TicketService({ ...config, emailProvider: 'gmail' }, store, null, undefined, undefined, gmailSender);
+    await service.deliverEmail(registration.id);
+    assert.equal(registration.email_state, 'accepted');
+    const boundary = /boundary="([^"]+)"/.exec(mime)[1];
+    const parts = mime.split(`--${boundary}`).filter(part => /Content-Disposition: attachment;/.test(part));
+    assert.equal(parts.length, tickets.length);
+    for (let index = 0; index < parts.length; index++) {
+        const body = parts[index].split('\r\n\r\n').slice(1).join('\r\n\r\n').trim();
+        assert.equal(decoded(Buffer.from(body, 'base64')), `${config.publicOrigin}/ticket/${tickets[index].token}`);
+    }
 });
 
 test('booking email correction stays staff-only, preserves QR cards on session failure and clears submitted contact', async () => {
@@ -345,6 +415,15 @@ test('ticket configuration is opt-in and cannot enable this development feature 
     }
     assert.throws(() => loadConfig({ ...env, TICKET_STAFF_PASSWORD: 'short' }), /private/);
     assert.equal(loadConfig({ ...env, ENABLE_TICKETS: 'false', RESEND_API_KEY: '' }).ticketsEnabled, false);
+    const gmail = { ...env, TICKET_EMAIL_PROVIDER: 'gmail', RESEND_API_KEY: '', TICKET_EMAIL_FROM: '',
+        GMAIL_ADDRESS: 'sender@gmail.com', GOOGLE_OAUTH_CLIENT_ID: 'test-client',
+        GOOGLE_OAUTH_CLIENT_SECRET: 'test-secret', GMAIL_REFRESH_TOKEN: 'test-refresh' };
+    assert.equal(loadConfig(gmail).emailFrom, gmail.GMAIL_ADDRESS);
+    assert.equal(loadConfig(gmail).emailProvider, 'gmail');
+    for (const missing of ['GMAIL_ADDRESS', 'GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET', 'GMAIL_REFRESH_TOKEN']) {
+        assert.throws(() => loadConfig({ ...gmail, [missing]: '' }), /Gmail ticket emails require/);
+    }
+    assert.throws(() => loadConfig({ ...gmail, TICKET_EMAIL_PROVIDER: 'smtp' }), /resend or gmail/);
 });
 
 test('ticket APIs validate signatures, staff auth and origin without admitting visitors on GET', async () => {
