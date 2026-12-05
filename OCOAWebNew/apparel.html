@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Performance Costume Collections | Ohio Chinese Opera Association</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600;700;900&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css?v=3" />
+</head>
+
+<body class="apparel-page">
+  <script>
+    (function () {
+      const saved = localStorage.getItem('ocoa-lang') || 'en';
+      document.body.classList.add('lang-' + saved);
+      document.documentElement.lang = saved === 'zh' ? 'zh-CN' : 'en';
+    })();
+  </script>
+  <header class="apparel-header">
+    <div class="container apparel-header-content">
+      <a href="index.html#store">
+        <span class="lang-en">← Back to Store</span>
+        <span class="lang-zh">← 返回商店</span>
+      </a>
+      <button id="apparelLangToggle" class="lang-toggle" type="button" aria-label="Toggle Language">
+        <span class="lang-en">中文</span>
+        <span class="lang-zh">EN</span>
+      </button>
+    </div>
+  </header>
+  <main class="apparel-gallery container">
+    <div class="section-header">
+      <div class="section-tag">
+        <span class="lang-en">OCOA Apparel</span>
+        <span class="lang-zh">OCOA 服装</span>
+      </div>
+      <h1 class="section-title">
+        <span class="lang-en">Performance Costume Collections</span>
+        <span class="lang-zh">演出服装系列</span>
+      </h1>
+      <p class="section-subtitle">
+        <span class="lang-en">Select a photo to view it larger.</span>
+        <span class="lang-zh">点击照片查看大图。</span>
+      </p>
+      <p class="section-subtitle apparel-contact">
+        <span class="lang-en">If you are interested in purchasing or leasing stage drapes or any of these costumes, please contact Baogang Liu, </span>
+        <span class="lang-zh">如果您有意购买或租赁舞台帷幕或这些演出服装，请联系刘宝刚，</span>
+        <a href="mailto:bao3161@gmail.com"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg>bao3161@gmail.com</a>
+        <span class="lang-en"> or Hua Hu, </span><span class="lang-zh">，或胡华，</span>
+        <a href="mailto:huliokk@yahoo.com"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg>huliokk@yahoo.com</a><span class="lang-en">.</span><span class="lang-zh">。</span>
+      </p>
+    </div>
+    <div class="apparel-gallery-grid" id="apparelGallery"></div>
+  </main>
+  <dialog class="apparel-viewer" id="apparelViewer" aria-labelledby="apparelViewerTitle">
+    <div class="apparel-viewer-toolbar">
+      <span id="apparelViewerTitle"></span>
+      <button class="apparel-viewer-close" id="apparelViewerClose" type="button">
+        <span class="lang-en">Close</span>
+        <span class="lang-zh">关闭</span> ×
+      </button>
+    </div>
+    <img id="apparelViewerImage" alt="" />
+    <div class="apparel-viewer-nav">
+      <button id="apparelViewerPrev" type="button">
+        ← <span class="lang-en">Previous</span><span class="lang-zh">上一张</span>
+      </button>
+      <button id="apparelViewerNext" type="button">
+        <span class="lang-en">Next</span><span class="lang-zh">下一张</span> →
+      </button>
+    </div>
+  </dialog>
+  <script src="apparel.js?v=2"></script>
+</body>
+</html>

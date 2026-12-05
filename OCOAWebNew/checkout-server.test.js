@@ -1,0 +1,214 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const { createServer, loadConfig } = require('./checkout-server');
+
+const key = '8e2c47c4-a188-4e70-958c-fb7dd9426528';
+const selection = { adults: 2, children: 3, donationCents: 1234, idempotencyKey: key };
+const pricing = { ticketPricingVersion: 1, adultCents: 2600, childCents: 1600,
+    maxTickets: 10, maxDonationCents: 50000, environment: 'production' };
+
+async function withServer(squareFetch, run) {
+    const config = { environment: 'production', accessToken: 'private-token', locationId: 'location', publicOrigin: 'https://ocoa.example' };
+    const server = createServer(config, squareFetch);
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+        await run(base, config);
+    } finally {
+        await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    }
+}
+
+function post(base, input = selection, origin = 'https://ocoa.example') {
+    return fetch(`${base}/api/payment-link`, {
+        method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify(input)
+    });
+}
+
+function squareResponse(body, changes = {}) {
+    const total = body.order.line_items.reduce((sum, item) => sum + Number(item.quantity) * item.base_price_money.amount, 0);
+    return new Response(JSON.stringify({
+        payment_link: { url: 'https://square.link/u/example', order_id: 'order-123' },
+        related_resources: { orders: [{ id: 'order-123', location_id: 'location', total_money: { amount: total, currency: 'USD' } }] },
+        ...changes
+    }));
+}
+
+test('creates production checkout with exact adult, child and donation total and never exposes credentials', async () => {
+    let request;
+    await withServer(async (url, options) => {
+        assert.equal(url, 'https://connect.squareup.com/v2/online-checkout/payment-links');
+        assert.equal(options.headers.Authorization, 'Bearer private-token');
+        request = JSON.parse(options.body);
+        return squareResponse(request);
+    }, async base => {
+        const config = await (await fetch(`${base}/api/checkout-config`)).json();
+        assert.deepEqual(config, pricing);
+        const response = await post(base, { ...selection, amount: 1, adultCents: 1 });
+        assert.deepEqual(await response.json(), {
+            url: 'https://square.link/u/example', orderId: 'order-123', amountCents: 11234, environment: 'production'
+        });
+        assert.deepEqual(request.order.line_items.map(item => [item.quantity, item.base_price_money]), [
+            ['2', { amount: 2600, currency: 'USD' }], ['3', { amount: 1600, currency: 'USD' }],
+            ['1', { amount: 1234, currency: 'USD' }]
+        ]);
+        assert.equal(request.idempotency_key, key);
+        assert.equal(request.checkout_options.allow_tipping, false);
+        assert.match(request.payment_note, /2 adult, 3 child, donation \$12\.34/);
+        assert.equal(response.headers.get('cache-control'), 'no-store');
+        for (const name of ['checkout-server.js', 'ticket-order.js', '.env', 'SANDBOX-SETUP.md', 'sandbox-hosted.js', 'sandbox-server.js']) {
+            assert.equal((await fetch(`${base}/${name}`)).status, 404);
+        }
+        const html = await (await fetch(base)).text();
+        assert.ok(html.includes('ticketForm'));
+        assert.ok(!html.includes('https://square.link/u/sFBmQhGu'));
+        assert.equal((await fetch(`${base}/assets/donation-qr-code.png`)).status, 200);
+    });
+});
+
+test('accepts the exact quantity/donation limits and rejects invalid or cross-origin requests without calling Square', async () => {
+    let calls = 0;
+    await withServer(async (url, options) => {
+        calls++;
+        return squareResponse(JSON.parse(options.body));
+    }, async base => {
+        for (const input of [
+            { ...selection, adults: 10, children: 0, donationCents: 50000 },
+            { ...selection, adults: 0, children: 10, donationCents: 0 }
+        ]) assert.equal((await post(base, input)).status, 200);
+        assert.equal(calls, 2);
+        for (const input of [
+            { ...selection, adults: 0, children: 0 }, { ...selection, adults: 10, children: 1 },
+            { ...selection, adults: -1 }, { ...selection, adults: '2' }, { ...selection, children: 1.5 },
+            { ...selection, donationCents: 50001 }, { ...selection, donationCents: -1 },
+            { ...selection, donationCents: 1.5 }, { ...selection, idempotencyKey: 'bad' }, null
+        ]) assert.equal((await post(base, input)).status, 400);
+        assert.equal((await post(base, selection, 'https://other.example')).status, 403);
+        assert.equal(calls, 2);
+        const malformed = await fetch(`${base}/api/payment-link`, {
+            method: 'POST', headers: { Origin: 'https://ocoa.example', 'Content-Type': 'application/json' }, body: '{'
+        });
+        assert.equal(malformed.status, 400);
+        assert.equal((await post(base, { ...selection, padding: 'x'.repeat(3000) })).status, 413);
+    });
+});
+
+test('does not redirect to an unverified total, location, or sandbox URL and handles Square failures explicitly', async () => {
+    let mode;
+    await withServer(async (url, options) => {
+        if (mode === 'rejected') return new Response('{}', { status: 401 });
+        if (mode === 'uncertain') return new Response('{}', { status: 500 });
+        if (mode === 'timeout') throw new Error('Timed out');
+        const changes = mode === 'url'
+            ? { payment_link: { url: 'https://sandbox.square.link/u/example', order_id: 'order-123' } }
+            : { related_resources: { orders: [{ id: 'order-123', location_id: mode === 'location' ? 'other' : 'location',
+                total_money: { amount: 1, currency: 'USD' } }] } };
+        return squareResponse(JSON.parse(options.body), changes);
+    }, async base => {
+        for (mode of ['total', 'location', 'url', 'rejected', 'uncertain', 'timeout']) {
+            const response = await post(base);
+            assert.equal(response.status, 502);
+            const result = await response.json();
+            assert.equal(result.url, undefined);
+            assert.equal(result.rejected, mode === 'rejected');
+        }
+    });
+});
+
+test('throttles checkout creation rather than flooding Square', async () => {
+    let calls = 0;
+    await withServer(async (url, options) => {
+        calls++;
+        return squareResponse(JSON.parse(options.body));
+    }, async base => {
+        for (let i = 0; i < 60; i++) assert.equal((await post(base)).status, 200);
+        const response = await post(base);
+        assert.equal(response.status, 429);
+        assert.equal(response.headers.get('retry-after'), '60');
+        assert.equal(calls, 60);
+    });
+});
+
+test('requires explicit production configuration and HTTPS', () => {
+    const env = { SQUARE_ENVIRONMENT: 'production', SQUARE_ACCESS_TOKEN: 'private', SQUARE_LOCATION_ID: 'location',
+        PUBLIC_BASE_URL: 'https://ocoa.example', PORT: '10000' };
+    assert.equal(loadConfig(env).publicOrigin, 'https://ocoa.example');
+    assert.throws(() => loadConfig({ ...env, SQUARE_ENVIRONMENT: undefined }));
+    assert.throws(() => loadConfig({ ...env, SQUARE_ACCESS_TOKEN: '' }));
+    assert.throws(() => loadConfig({ ...env, PUBLIC_BASE_URL: 'http://localhost:4000' }));
+    assert.throws(() => loadConfig({ ...env, PUBLIC_BASE_URL: 'https://ocoa.example/events' }));
+    assert.throws(() => loadConfig({ ...env, PORT: 'bad' }));
+    assert.equal(loadConfig({ ...env, SQUARE_ENVIRONMENT: 'sandbox', PUBLIC_BASE_URL: 'http://localhost:4000' }).port, 10000);
+});
+
+async function setupPage(responses, storage = new Map()) {
+    const input = value => ({ value, disabled: false, addEventListener(event, handler) { this.change = handler; } });
+    const form = { addEventListener(event, handler) { this.submit = handler; } };
+    const adults = input('2');
+    const children = input('3');
+    const donation = input('12.34');
+    const total = {};
+    const status = {};
+    const button = {};
+    const reset = { addEventListener(event, handler) { this.click = handler; } };
+    const elements = { ticketForm: form, ticketAdults: adults, ticketChildren: children, ticketDonation: donation,
+        ticketTotal: total, ticketStatus: status, ticketPayButton: button, ticketError: {}, ticketReset: reset };
+    const requests = [];
+    let redirected;
+    const context = { document: { getElementById: id => elements[id] }, window: { location: { assign(url) { redirected = url; } } },
+        URL, AbortSignal, crypto: { randomUUID: () => key }, console,
+        sessionStorage: { getItem: name => storage.get(name) || null, setItem: (name, value) => storage.set(name, value),
+            removeItem: name => storage.delete(name) },
+        fetch: async (url, options) => {
+            if (url === '/api/checkout-config') return { ok: true, json: async () => pricing };
+            requests.push(JSON.parse(options.body));
+            const next = responses.shift();
+            return { ok: next.ok, json: async () => next.body };
+        } };
+    vm.runInNewContext(fs.readFileSync(require.resolve('./ticket-checkout.js'), 'utf8'), context);
+    await context.window.initializeTicketCheckout({ prefix: 'ticket', formId: 'ticketForm',
+        configEndpoint: '/api/checkout-config', paymentEndpoint: '/api/payment-link',
+        adultCents: 2600, childCents: 1600, storageKey: 'checkout-test' });
+    return { form, adults, children, donation, total, button, status, reset, requests, storage, redirect: () => redirected };
+}
+
+test('registration shows exact live total, rejects invalid amounts, and preserves retry key across reloads', async () => {
+    const page = await setupPage([{ ok: false, body: { rejected: false } }]);
+    assert.equal(page.total.textContent, '$112.34');
+    page.donation.value = '12.345';
+    page.donation.change();
+    assert.equal(page.button.disabled, true);
+    page.donation.value = '12.34';
+    page.donation.change();
+    await page.form.submit({ preventDefault() {} });
+    assert.equal(page.adults.disabled, true);
+    const reload = await setupPage([{ ok: true, body: { url: 'https://square.link/u/example',
+        orderId: 'order-123', amountCents: 11234, environment: 'production' } }], page.storage);
+    await reload.form.submit({ preventDefault() {} });
+    assert.deepEqual(page.requests[0], reload.requests[0]);
+    assert.equal(reload.redirect(), 'https://square.link/u/example');
+    reload.reset.click();
+    assert.equal(reload.adults.disabled, false);
+    assert.equal(reload.storage.size, 0);
+});
+
+test('registration rejects wrong totals/URLs and allows a fresh selection after a definitive rejection', async () => {
+    for (const body of [
+        { url: 'https://square.link/u/example', amountCents: 1, orderId: 'order-123', environment: 'production' },
+        { url: 'https://other.example/', amountCents: 11234, orderId: 'order-123', environment: 'production' }
+    ]) {
+        const page = await setupPage([{ ok: true, body }]);
+        await page.form.submit({ preventDefault() {} });
+        assert.equal(page.redirect(), undefined);
+        assert.equal(page.adults.disabled, true);
+    }
+    const page = await setupPage([{ ok: false, body: { rejected: true } }]);
+    await page.form.submit({ preventDefault() {} });
+    assert.equal(page.adults.disabled, false);
+    assert.equal(page.storage.size, 0);
+    assert.match(page.status.textContent, /rejected/);
+});

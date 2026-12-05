@@ -1,0 +1,945 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ohio Chinese Opera Association | 俄亥俄中国戏曲协会</title>
+  <meta name="description"
+    content="Ohio Chinese Opera Association (OCOA) — Enriching the Greater Cincinnati community through Chinese performing arts, cultural exchange, and education." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600;700;900&family=Inter:wght@300;400;500;600&display=swap"
+    rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+
+<body>
+  <script>
+    (function () {
+      const saved = localStorage.getItem('ocoa-lang') || 'en';
+      document.body.classList.add('lang-' + saved);
+    })();
+  </script>
+
+  <!-- ===== NAVIGATION ===== -->
+  <nav class="navbar" id="navbar">
+    <div class="nav-container">
+      <div class="nav-logo">
+        <img src="assets/unnamed.jpg" alt="OCOA Logo" class="ocoa-logo" />
+        <div class="nav-logo-text">
+          <span class="lang-en">OCOA</span>
+          <span class="lang-zh">俄亥俄中国戏曲协会</span>
+        </div>
+      </div>
+      <ul class="nav-links" id="navLinks">
+        <li><a href="#home"><span class="lang-en">Home</span><span class="lang-zh">首页</span></a></li>
+        <li><a href="#events"><span class="lang-en">Events</span><span class="lang-zh">活动</span></a></li>
+        <li><a href="#about"><span class="lang-en">About</span><span class="lang-zh">关于我们</span></a></li>
+        <li><a href="#mission"><span class="lang-en">Mission</span><span class="lang-zh">宗旨</span></a></li>
+        <li><a href="#leadership"><span class="lang-en">Leadership</span><span class="lang-zh">领导团队</span></a></li>
+        <li><a href="#gallery"><span class="lang-en">Gallery</span><span class="lang-zh">相册</span></a></li>
+        <li><a href="#store"><span class="lang-en">Store</span><span class="lang-zh">商店</span></a></li>
+        <li><a href="#donate" class="nav-donate-btn"><span class="lang-en">Donate</span><span class="lang-zh">捐款</span></a></li>
+        <li><a href="#contact" class="nav-cta-btn"><span class="lang-en">Contact</span><span class="lang-zh">联系我们</span></a></li>
+      </ul>
+      <div class="nav-controls">
+        <button id="langToggle" class="lang-toggle" aria-label="Toggle Language">
+          <span class="lang-en">中文</span>
+          <span class="lang-zh">EN</span>
+        </button>
+        <button class="nav-toggle" id="navToggle" aria-label="Toggle navigation" aria-controls="navLinks" aria-expanded="false">&#9776;</button>
+      </div>
+    </div>
+  </nav>
+
+  <!-- ===== HERO ===== -->
+  <section class="hero" id="home">
+    <div class="hero-bg">
+      <div class="particles" id="particles" aria-hidden="true"></div>
+    </div>
+    <div class="hero-content">
+      <div class="hero-badge">
+        <span class="lang-en">Est. 2023 · Greater Cincinnati</span>
+        <span class="lang-zh">成立于 2023 · 大辛辛那提地区</span>
+      </div>
+      <div class="hero-title">
+        <span class="lang-en">
+          <span class="title-en-main">Ohio Chinese</span>
+          <span class="title-en-sub">Opera Association</span>
+        </span>
+        <span class="lang-zh">
+          <span class="title-zh-main">俄亥俄中国戏曲协会</span>
+        </span>
+      </div>
+      <p class="hero-subtitle">
+        <span class="lang-en">Enriching the Greater Cincinnati community by bridging Eastern and Western cultures through the art of Chinese opera and dance.</span>
+        <span class="lang-zh">通过中国戏曲与舞蹈艺术，融合东西方文化，丰富大辛辛那提社区。</span>
+      </p>
+      <div class="hero-actions">
+        <a href="#about" class="cta-btn">
+          <span class="lang-en">Learn About Us</span>
+          <span class="lang-zh">了解我们</span>
+        </a>
+        <a href="#donate" class="cta-btn cta-btn--outline">
+          <span class="lang-en">Support Us</span>
+          <span class="lang-zh">支持我们</span>
+        </a>
+      </div>
+    </div>
+    <div class="scroll-indicator" aria-hidden="true">
+      <div class="scroll-arrow"></div>
+    </div>
+  </section>
+
+  <!-- ===== EVENTS ===== -->
+  <section class="events-section" id="events">
+    <div class="container">
+      <div class="section-header">
+        <div class="section-tag">
+          <span class="lang-en">Join Us</span>
+          <span class="lang-zh">诚邀莅临</span>
+        </div>
+        <h2 class="section-title">
+          <span class="lang-en">Events</span>
+          <span class="lang-zh">活动</span>
+        </h2>
+      </div>
+      <article class="event-card">
+        <div class="event-details">
+          <h3>
+            <span class="lang-en">2027 Chinese New Year Gala</span>
+            <span class="lang-zh">2027年春节晚会</span>
+          </h3>
+          <p>
+            <i class="fa-regular fa-calendar" aria-hidden="true"></i>
+            <span class="lang-en">Saturday, January 30, 2027</span>
+            <span class="lang-zh">2027年1月30日，星期六</span>
+          </p>
+          <p>
+            <i class="fa-regular fa-clock" aria-hidden="true"></i>
+            <span class="lang-en">2:00 PM–4:00 PM</span>
+            <span class="lang-zh">下午2:00–4:00</span>
+          </p>
+          <p>
+            <i class="fa-solid fa-location-dot" aria-hidden="true"></i>
+            <a href="https://www.google.com/maps/search/?api=1&amp;query=Matthews+Auditorium%2C+100+Viking+Way%2C+Cincinnati%2C+OH+45246" target="_blank" rel="noopener noreferrer">
+              <span class="lang-en">Matthews Auditorium, Princeton High School</span>
+              <span class="lang-zh">普林斯顿高中 Matthews Auditorium</span><br />
+              100 Viking Way, Cincinnati, OH 45246
+            </a>
+          </p>
+        </div>
+        <iframe class="event-map"
+          src="https://maps.google.com/maps?q=Matthews%20Auditorium%2C%20100%20Viking%20Way%2C%20Cincinnati%2C%20OH%2045246&amp;output=embed"
+          title="Map of Matthews Auditorium at Princeton High School"
+          loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+      </article>
+      <div class="sandbox-checkout" id="ticketCheckout">
+        <h3><span class="lang-en">Register and buy tickets</span><span class="lang-zh">登记并购买门票</span></h3>
+        <p><span class="lang-en">Choose your tickets and optional donation. Square collects buyer contact details and provides your payment receipt.</span><span class="lang-zh">请选择门票和自愿捐款金额。Square 将收集买家联系方式并提供付款收据。</span></p>
+        <form id="ticketForm">
+          <div class="ticket-quantities">
+            <label for="ticketAdults"><span class="lang-en">Adults · $26 each</span><span class="lang-zh">成人 · 每张 $26</span>
+              <input id="ticketAdults" type="number" min="0" max="10" step="1" value="1" required />
+            </label>
+            <label for="ticketChildren"><span class="lang-en">Children · $16 each</span><span class="lang-zh">儿童 · 每张 $16</span>
+              <input id="ticketChildren" type="number" min="0" max="10" step="1" value="0" required />
+            </label>
+            <label for="ticketDonation"><span class="lang-en">Optional donation · USD</span><span class="lang-zh">自愿捐款 · 美元</span>
+              <input id="ticketDonation" type="text" inputmode="decimal" maxlength="8" value="0" aria-describedby="ticketHelp ticketError" />
+            </label>
+          </div>
+          <p id="ticketHelp"><span class="lang-en">Select 1–10 tickets. Donation: $0–$500, up to two decimal places. No extra charges are added.</span><span class="lang-zh">请选择 1–10 张门票。捐款为 $0–$500，最多两位小数。不另加费用。</span></p>
+          <p id="ticketError" class="ticket-validation" role="status" aria-live="polite"></p>
+          <p class="ticket-total"><span class="lang-en">Total:</span><span class="lang-zh">总计：</span> <output id="ticketTotalLive" for="ticketAdults ticketChildren ticketDonation">$26.00</output></p>
+          <button class="cta-btn" id="ticketPayButton" type="submit" disabled><span class="lang-en">Continue to Square</span><span class="lang-zh">前往 Square 付款</span></button>
+          <button class="cta-btn cta-btn--outline" id="ticketReset" type="button" hidden><span class="lang-en">Start a new selection</span><span class="lang-zh">重新选择</span></button>
+        </form>
+        <p id="ticketStatus" role="status" aria-live="polite">Checking checkout availability… / 正在检查付款服务…</p>
+        <noscript><p>JavaScript is required for ticket checkout. / 购买门票需要启用 JavaScript。</p></noscript>
+      </div>
+      <div class="sandbox-checkout" id="hostedSandboxCheckout" hidden>
+        <h3><span class="lang-en">Ticket registration — Square hosted checkout test</span><span class="lang-zh">门票登记 — Square 托管付款测试</span></h3>
+        <p><span class="lang-en">Sandbox only: no real payment or ticket. Square will collect buyer contact details; use a Square test card.</span><span class="lang-zh">仅供沙盒测试：不会产生真实付款或出票。Square 将收集买家联系方式；请使用 Square 测试卡。</span></p>
+        <form id="hostedTicketForm">
+          <div class="ticket-quantities">
+            <label for="hostedAdults"><span class="lang-en">Adults · $25 each</span><span class="lang-zh">成人 · 每张 $25</span>
+              <input id="hostedAdults" type="number" min="0" max="10" step="1" value="1" required />
+            </label>
+            <label for="hostedChildren"><span class="lang-en">Children · $15 each</span><span class="lang-zh">儿童 · 每张 $15</span>
+              <input id="hostedChildren" type="number" min="0" max="10" step="1" value="0" required />
+            </label>
+            <label for="hostedDonation"><span class="lang-en">Optional donation · USD</span><span class="lang-zh">自愿捐款 · 美元</span>
+              <input id="hostedDonation" type="text" inputmode="decimal" maxlength="8" value="0" aria-describedby="hostedHelp hostedError" />
+            </label>
+          </div>
+          <p id="hostedHelp"><span class="lang-en">Select 1–10 tickets. Donation: $0–$500, up to two decimal places.</span><span class="lang-zh">请选择 1–10 张门票。捐款为 $0–$500，最多两位小数。</span></p>
+          <p id="hostedError" class="ticket-validation" role="status" aria-live="polite"></p>
+          <p class="ticket-total"><span class="lang-en">Total:</span><span class="lang-zh">总计：</span> <output id="hostedTotal" for="hostedAdults hostedChildren hostedDonation">$25.00</output></p>
+          <button class="cta-btn" id="hostedPayButton" type="submit" disabled><span class="lang-en">Continue to Square (test)</span><span class="lang-zh">前往 Square（测试）</span></button>
+          <button class="cta-btn cta-btn--outline" id="hostedReset" type="button" hidden><span class="lang-en">Start a new selection</span><span class="lang-zh">重新选择</span></button>
+        </form>
+        <p id="hostedStatus" role="status" aria-live="polite">Checking sandbox server… / 正在检查沙盒服务器…</p>
+      </div>
+      <details id="legacySandbox" hidden>
+      <summary><span class="lang-en">Older card-entry test ($30 adult)</span><span class="lang-zh">旧版卡片付款测试（成人 $30）</span></summary>
+      <div class="sandbox-checkout" id="sandboxCheckout" hidden>
+        <h3><span class="lang-en">Ticket payment test</span><span class="lang-zh">门票付款测试</span></h3>
+        <p><span class="lang-en">Sandbox only: no real payment is made and no ticket is issued. Use a Square test card.</span><span class="lang-zh">仅供沙盒测试：不会产生真实付款，也不会出票。请使用 Square 测试卡。</span></p>
+        <div class="gmail-connect">
+          <button type="button" class="cta-btn" id="connectGmail" disabled><span class="lang-en">Connect Google for receipts</span><span class="lang-zh">连接 Google 以发送收据</span></button>
+          <p id="gmailStatus" role="status" aria-live="polite"><span class="lang-en">Checking email setup…</span><span class="lang-zh">正在检查邮件设置…</span></p>
+        </div>
+        <form id="paymentForm">
+          <div class="ticket-quantities">
+            <label for="adultQuantity"><span class="lang-en">Adults · $30 each</span><span class="lang-zh">成人 · 每张 $30</span>
+              <input id="adultQuantity" type="number" min="0" max="10" step="1" value="1" required />
+            </label>
+            <label for="childQuantity"><span class="lang-en">Children · $15 each</span><span class="lang-zh">儿童 · 每张 $15</span>
+              <input id="childQuantity" type="number" min="0" max="10" step="1" value="0" required />
+            </label>
+            <label for="donationAmountTicket"><span class="lang-en">Optional donation · USD</span><span class="lang-zh">自愿捐款 · 美元</span>
+              <input id="donationAmountTicket" type="text" inputmode="decimal" maxlength="8" value="0" aria-describedby="donationHelp selectionError" />
+            </label>
+          </div>
+          <p><span class="lang-en">Maximum 10 tickets per test purchase.</span><span class="lang-zh">每次测试最多购买 10 张门票。</span></p>
+          <p id="donationHelp"><span class="lang-en">Optional donation: $0–$500, up to two decimal places. At least one ticket is required.</span><span class="lang-zh">自愿捐款：$0–$500，最多两位小数。至少需要一张门票。</span></p>
+          <p id="selectionError" class="ticket-validation" role="status" aria-live="polite"></p>
+          <p class="ticket-total"><span class="lang-en">Total:</span><span class="lang-zh">总计：</span> <output id="ticketTotal" for="adultQuantity childQuantity donationAmountTicket">$30.00</output></p>
+          <p><span class="lang-en">Visa · Mastercard · American Express</span><span class="lang-zh">Visa · Mastercard · 美国运通</span></p>
+          <div id="card-container"></div>
+          <button class="cta-btn" id="payButton" type="submit" disabled><span class="lang-en">Pay (test)</span><span class="lang-zh">测试付款</span></button>
+        </form>
+        <p id="paymentStatus" role="status" aria-live="polite">Loading Square sandbox… / 正在加载沙盒…</p>
+        <section class="sandbox-receipt" id="sandboxReceipt" hidden aria-labelledby="receiptTitle">
+          <h4 id="receiptTitle"><span class="lang-en">Sandbox payment receipt</span><span class="lang-zh">沙盒付款收据</span></h4>
+          <p>2027 Chinese New Year Gala / 2027年春节晚会</p>
+          <p>January 30, 2027, 2:00–4:00 PM / 2027年1月30日 下午2:00–4:00</p>
+          <p><span class="lang-en">Test payment only. No ticket or tax receipt was issued.</span><span class="lang-zh">仅为测试付款，未出票，也不是税务收据。</span></p>
+          <p><span class="lang-en">Payment ID:</span><span class="lang-zh">付款编号：</span> <span id="receiptPaymentId"></span></p>
+          <p><span class="lang-en">Adults:</span><span class="lang-zh">成人：</span> <span id="receiptAdults"></span> × $30.00</p>
+          <p><span class="lang-en">Children:</span><span class="lang-zh">儿童：</span> <span id="receiptChildren"></span> × $15.00</p>
+          <p><span class="lang-en">Donation:</span><span class="lang-zh">捐款：</span> <span id="receiptDonation"></span></p>
+          <p><span class="lang-en">Total:</span><span class="lang-zh">总计：</span> <span id="receiptTotal"></span></p>
+          <div class="receipt-actions">
+            <button type="button" class="cta-btn" id="printReceipt"><span class="lang-en">Print receipt</span><span class="lang-zh">打印收据</span></button>
+            <form id="receiptEmailForm">
+              <label for="buyerEmail"><span class="lang-en">Buyer's email address</span><span class="lang-zh">买家电子邮箱</span></label>
+              <input id="buyerEmail" type="email" autocomplete="email" maxlength="254" required />
+              <button type="submit" class="cta-btn" id="emailReceipt" disabled><span class="lang-en">Send via email</span><span class="lang-zh">通过电子邮件发送</span></button>
+              <p id="emailStatus" role="status" aria-live="polite"></p>
+            </form>
+          </div>
+        </section>
+      </div>
+      </details>
+    </div>
+  </section>
+
+  <!-- ===== ABOUT ===== -->
+  <section class="about-section" id="about">
+    <div class="container">
+      <div class="section-header">
+        <div class="section-tag">
+          <span class="lang-en">About the Organization</span>
+          <span class="lang-zh">关于协会</span>
+        </div>
+        <h2 class="section-title">
+          <span class="lang-en">Who We Are</span>
+          <span class="lang-zh">我们是谁</span>
+        </h2>
+        <p class="section-subtitle">
+          <span class="lang-en">A non-profit organization dedicated to Chinese performing arts and cultural exchange in Greater Cincinnati.</span>
+          <span class="lang-zh">一个致力于推广中国表演艺术与文化交流的非营利组织。</span>
+        </p>
+      </div>
+
+      <div class="about-intro-block">
+        <p class="about-intro">
+          <span class="lang-en">The Ohio Chinese Opera Association (OCOA), founded in 2023, enriches the Greater Cincinnati community by integrating Eastern and Western cultures. We host an annual Chinese Spring Festival Gala and other cultural events that introduce audiences to the beauty of Chinese performing arts — traditional opera, classical and folk dances, instrumental music, and vocal performances. By integrating Eastern and Western cultural elements, we create an inclusive space where diverse traditions are honored and shared.</span>
+          <span class="lang-zh">俄亥俄中国戏曲协会（OCOA）成立于2023年，通过融合东西方文化来丰富大辛辛那提社区。我们每年举办中国春节晚会及其他文化活动，向观众展示中国表演艺术的魅力——传统戏曲、古典与民间舞蹈、器乐演奏及声乐表演。通过融合东西方文化元素，我们打造了一个包容的空间，让多元传统在此交融共荣。</span>
+        </p>
+      </div>
+
+      <div class="about-cards">
+        <div class="about-card">
+          <div class="about-card-icon">🎭</div>
+          <h3>
+            <span class="lang-en">Performing Arts</span>
+            <span class="lang-zh">表演艺术</span>
+          </h3>
+          <p>
+            <span class="lang-en">Traditional Chinese opera, classical dance, folk performances, and instrumental music.</span>
+            <span class="lang-zh">传统戏曲、古典舞蹈、民间表演与器乐演奏。</span>
+          </p>
+        </div>
+        <div class="about-card">
+          <div class="about-card-icon">🌸</div>
+          <h3>
+            <span class="lang-en">Cultural Exchange</span>
+            <span class="lang-zh">文化交流</span>
+          </h3>
+          <p>
+            <span class="lang-en">Bridging Eastern and Western traditions to build mutual understanding and appreciation.</span>
+            <span class="lang-zh">连接东西方传统，增进相互理解与欣赏。</span>
+          </p>
+        </div>
+        <div class="about-card">
+          <div class="about-card-icon">🏫</div>
+          <h3>
+            <span class="lang-en">Education</span>
+            <span class="lang-zh">文化教育</span>
+          </h3>
+          <p>
+            <span class="lang-en">Educational programs and events that celebrate diversity and strengthen the community's cultural landscape.</span>
+            <span class="lang-zh">通过教育项目与活动庆祝多元文化，丰富社区文化格局。</span>
+          </p>
+        </div>
+        <div class="about-card">
+          <div class="about-card-icon">🤝</div>
+          <h3>
+            <span class="lang-en">Community Service</span>
+            <span class="lang-zh">社区服务</span>
+          </h3>
+          <p>
+            <span class="lang-en">Collaborating with other non-profit organizations to host galas, cultural shows, and community events.</span>
+            <span class="lang-zh">与其他非营利机构合作，举办晚会、文化演出及社区活动。</span>
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== MISSION ===== -->
+  <section class="mission-section" id="mission">
+    <div class="mission-bg-deco" aria-hidden="true"></div>
+    <div class="container">
+      <div class="section-header">
+        <div class="section-tag">
+          <span class="lang-en">Our Mission &amp; Objectives</span>
+          <span class="lang-zh">宗旨与目标</span>
+        </div>
+        <h2 class="section-title">
+          <span class="lang-en">What Drives Us</span>
+          <span class="lang-zh">我们的使命</span>
+        </h2>
+        <p class="section-subtitle">
+          <span class="lang-en">Article I of the OCOA Bylaws</span>
+          <span class="lang-zh">OCOA章程第一条</span>
+        </p>
+      </div>
+
+      <div class="mission-statement-block">
+        <div class="mission-quote-icon">"</div>
+        <p class="mission-statement">
+          <span class="lang-en">The mission of the Ohio Chinese Opera Association (OCOA) is to enrich the local community by integrating Eastern and Western cultures, thereby creating a vibrant tapestry of traditions, values, and ideas. As a non-profit organization, we are committed to fostering cross-cultural understanding and collaboration, empowering individuals to celebrate diversity, and building connections that strengthen our community's cultural landscape.</span>
+          <span class="lang-zh">俄亥俄中国戏曲协会（OCOA）的使命是通过融合东西方文化来丰富当地社区，从而编织出一幅充满传统、价值观与思想的多彩画卷。作为非营利组织，我们致力于推动跨文化的理解与合作，赋能每一位个体以开放的心态庆祝多元文化，建立加强社区文化格局的纽带。</span>
+        </p>
+      </div>
+
+      <div class="objectives-grid">
+        <div class="obj-card">
+          <div class="obj-icon">🤝</div>
+          <div class="obj-body">
+            <h4>
+              <span class="lang-en">Foster Cross-Cultural Understanding</span>
+              <span class="lang-zh">促进跨文化理解与合作</span>
+            </h4>
+            <p>
+              <span class="lang-en">Committed to fostering cross-cultural understanding and collaboration among people of all backgrounds, enabling mutual respect and shared growth.</span>
+              <span class="lang-zh">致力于推动跨文化的理解与合作，让不同背景的人们相互尊重、共同成长。</span>
+            </p>
+          </div>
+        </div>
+        <div class="obj-card">
+          <div class="obj-icon">🌟</div>
+          <div class="obj-body">
+            <h4>
+              <span class="lang-en">Celebrate Diversity</span>
+              <span class="lang-zh">赋能个人，庆祝多元</span>
+            </h4>
+            <p>
+              <span class="lang-en">Empowering individuals to celebrate diversity and building connections that strengthen our community's cultural landscape.</span>
+              <span class="lang-zh">赋能每一位个体，以开放的心态庆祝多元文化，建立加强社区文化格局的纽带。</span>
+            </p>
+          </div>
+        </div>
+        <div class="obj-card">
+          <div class="obj-icon">🎭</div>
+          <div class="obj-body">
+            <h4>
+              <span class="lang-en">Events &amp; Educational Programs</span>
+              <span class="lang-zh">文化活动与教育项目</span>
+            </h4>
+            <p>
+              <span class="lang-en">Through events, educational programs, and initiatives, cultivating a harmonious environment where all cultures are valued and cultural exchange thrives.</span>
+              <span class="lang-zh">通过活动、教育项目及各类举措，营造一个所有文化都受到重视、文化交流蓬勃发展的和谐环境。</span>
+            </p>
+          </div>
+        </div>
+        <div class="obj-card">
+          <div class="obj-icon">🌏</div>
+          <div class="obj-body">
+            <h4>
+              <span class="lang-en">Non-Profit Community Service</span>
+              <span class="lang-zh">非营利性社区服务</span>
+            </h4>
+            <p>
+              <span class="lang-en">OCOA collaborates with other non-profit organizations to host cultural activities such as Chinese New Year galas, cultural shows, and other community events.</span>
+              <span class="lang-zh">OCOA积极与其他非营利机构合作，共同举办新春晚会、文化演出等活动。</span>
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== LEADERSHIP ===== -->
+  <section class="leadership-section" id="leadership">
+    <div class="container">
+      <div class="section-header">
+        <div class="section-tag">
+          <span class="lang-en">Article III — Organization Structure</span>
+          <span class="lang-zh">章程第三条 — 组织架构</span>
+        </div>
+        <h2 class="section-title">
+          <span class="lang-en">Our Leadership</span>
+          <span class="lang-zh">领导团队</span>
+        </h2>
+        <p class="section-subtitle">
+          <span class="lang-en">The OCOA Board serves a four-year term, renewed every four years.</span>
+          <span class="lang-zh">OCOA理事会任期四年，每四年换届一次。</span>
+        </p>
+      </div>
+
+      <div class="leadership-featured">
+        <div class="leader-card leader-card--featured">
+          <div class="leader-avatar">刘</div>
+          <div class="leader-info">
+            <div class="leader-role">
+              <span class="lang-en">Director</span>
+              <span class="lang-zh">主任</span>
+            </div>
+            <h3 class="leader-name">Baogang Liu <span class="lang-zh">刘宝刚</span></h3>
+          </div>
+        </div>
+        <div class="leader-card leader-card--featured">
+          <div class="leader-avatar">章</div>
+          <div class="leader-info">
+            <div class="leader-role">
+              <span class="lang-en">Executive Director</span>
+              <span class="lang-zh">执行主任</span>
+            </div>
+            <h3 class="leader-name">Zhanping Zhang <span class="lang-zh">章占平</span></h3>
+          </div>
+        </div>
+        <div class="leader-card leader-card--featured">
+          <div class="leader-avatar">单</div>
+          <div class="leader-info">
+            <div class="leader-role">
+              <span class="lang-en">Director of Treasury</span>
+              <span class="lang-zh">财务主任</span>
+            </div>
+            <h3 class="leader-name">Yuqing Shan <span class="lang-zh">单玉清</span></h3>
+          </div>
+        </div>
+        <div class="leader-card leader-card--featured">
+          <div class="leader-avatar">胡</div>
+          <div class="leader-info">
+            <div class="leader-role">
+              <span class="lang-en">Director of Public Relations</span>
+              <span class="lang-zh">公关主任</span>
+            </div>
+            <h3 class="leader-name">Hua Hu <span class="lang-zh">胡华</span></h3>
+          </div>
+        </div>
+      </div>
+
+      <div class="board-members">
+        <h3 class="board-members-title">
+          <span class="lang-en">Board Members</span>
+          <span class="lang-zh">理事会成员</span>
+        </h3>
+        <div class="board-members-grid">
+          <div class="board-member">
+            <div class="board-avatar">杨</div>
+            <span>Bing Yang <span class="lang-zh">杨冰</span></span>
+          </div>
+          <div class="board-member">
+            <div class="board-avatar">康</div>
+            <span>Weize Kang <span class="lang-zh">康卫泽</span></span>
+          </div>
+          <div class="board-member">
+            <div class="board-avatar">李</div>
+            <span>Lei Li <span class="lang-zh">李镭</span></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== GALLERY ===== -->
+  <section class="gallery-section" id="gallery">
+    <div class="container">
+      <div class="section-header">
+        <div class="section-tag">
+          <span class="lang-en">Performance Gallery</span>
+          <span class="lang-zh">精彩回顾</span>
+        </div>
+        <h2 class="section-title">
+          <span class="lang-en">2026 Spring Gala Highlights</span>
+          <span class="lang-zh">2026年春节晚会精彩回顾</span>
+        </h2>
+        <p class="section-subtitle">
+          <span class="lang-en">Captured moments from the 2026 Year of the Horse New Year Gala — February 7–8, 2026</span>
+          <span class="lang-zh">2026马年新春演出精彩瞬间 — 2月7日至8日</span>
+        </p>
+      </div>
+
+      <div class="gallery-filters" role="tablist">
+        <button class="filter-btn active" data-filter="all" role="tab">
+          <span class="lang-en">All</span><span class="lang-zh">全部</span>
+        </button>
+        <button class="filter-btn" data-filter="sleeve" role="tab">
+          <span class="lang-en">Sleeve Dance</span><span class="lang-zh">长袖舞</span>
+        </button>
+        <button class="filter-btn" data-filter="lantern" role="tab">
+          <span class="lang-en">Lantern Dance</span><span class="lang-zh">灯笼舞</span>
+        </button>
+        <button class="filter-btn" data-filter="fan" role="tab">
+          <span class="lang-en">Fan Dance</span><span class="lang-zh">扇舞</span>
+        </button>
+      </div>
+
+      <div class="gallery-grid" id="galleryGrid"></div>
+
+      <div class="gallery-source">
+        <p>
+          <span class="lang-en">📸 Full photo album on <a href="https://1drv.ms/a/c/59d5233fde0a1292/IgDm9cy3ZoCfTrFjH7hw_Z0wAazQ6bXKAzQyrQAPqWmcy9c?e=sxQACO" target="_blank" rel="noopener">OneDrive ↗</a></span>
+          <span class="lang-zh">📸 完整相册请访问 <a href="https://1drv.ms/a/c/59d5233fde0a1292/IgDm9cy3ZoCfTrFjH7hw_Z0wAazQ6bXKAzQyrQAPqWmcy9c?e=sxQACO" target="_blank" rel="noopener">OneDrive ↗</a></span>
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== BYLAWS HIGHLIGHTS ===== -->
+  <section class="bylaws-section" id="bylaws">
+    <div class="container">
+      <div class="section-header">
+        <div class="section-tag">
+          <span class="lang-en">Governance</span>
+          <span class="lang-zh">章程治理</span>
+        </div>
+        <h2 class="section-title">
+          <span class="lang-en">How We Operate</span>
+          <span class="lang-zh">我们如何运营</span>
+        </h2>
+        <p class="section-subtitle">
+          <span class="lang-en">Key bylaws governing OCOA's operations and financial management.</span>
+          <span class="lang-zh">规范OCOA运营与财务管理的主要章程条款。</span>
+        </p>
+      </div>
+
+      <div class="bylaws-grid">
+        <div class="bylaw-card">
+          <div class="bylaw-num">V</div>
+          <h4>
+            <span class="lang-en">Board Meetings</span>
+            <span class="lang-zh">理事会会议</span>
+          </h4>
+          <p>
+            <span class="lang-en">Board meetings are held in the last week of every two months. A valid meeting requires at least 5 members, with decisions requiring a two-thirds majority.</span>
+            <span class="lang-zh">理事会每两个月最后一周召开一次会议，有效会议需至少5名成员出席，决议须获三分之二以上多数同意。</span>
+          </p>
+        </div>
+        <div class="bylaw-card">
+          <div class="bylaw-num">VI</div>
+          <h4>
+            <span class="lang-en">Collaborative Activities</span>
+            <span class="lang-zh">合作活动</span>
+          </h4>
+          <p>
+            <span class="lang-en">OCOA collaborates with other non-profit organizations to host cultural activities, including Chinese New Year galas, cultural shows, and similar events.</span>
+            <span class="lang-zh">OCOA与其他非营利组织合作举办文化活动，包括中国新年晚会、文化演出等活动。</span>
+          </p>
+        </div>
+        <div class="bylaw-card">
+          <div class="bylaw-num">VII</div>
+          <h4>
+            <span class="lang-en">Financial Management</span>
+            <span class="lang-zh">财务管理</span>
+          </h4>
+          <p>
+            <span class="lang-en">The fiscal year runs January 1 – December 31. The Director of Treasury oversees finances and an independent annual audit may be conducted for transparency.</span>
+            <span class="lang-zh">财政年度为1月1日至12月31日。财务主任负责监督财务，并可进行年度独立审计以确保透明度。</span>
+          </p>
+        </div>
+        <div class="bylaw-card">
+          <div class="bylaw-num">X</div>
+          <h4>
+            <span class="lang-en">Dissolution</span>
+            <span class="lang-zh">解散条款</span>
+          </h4>
+          <p>
+            <span class="lang-en">Upon dissolution, after all obligations are settled, any remaining surplus or properties will be donated to other non-profit organizations with similar purposes.</span>
+            <span class="lang-zh">解散时，在清偿所有债务后，剩余资产将捐赠给具有类似宗旨的其他非营利组织。</span>
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== CONTACT ===== -->
+  <section class="contact-section" id="contact">
+    <div class="container">
+      <div class="section-header">
+        <div class="section-tag">
+          <span class="lang-en">Get in Touch</span>
+          <span class="lang-zh">联系我们</span>
+        </div>
+        <h2 class="section-title">
+          <span class="lang-en">Contact OCOA</span>
+          <span class="lang-zh">联系俄亥俄中国戏曲协会</span>
+        </h2>
+        <p class="section-subtitle">
+          <span class="lang-en">Interested in joining, collaborating, or learning more about our events?</span>
+          <span class="lang-zh">有意加入、合作或了解更多活动信息？</span>
+        </p>
+      </div>
+
+      <div class="contact-grid">
+        <div class="contact-info">
+          <div class="contact-item">
+            <div class="contact-item-icon"><i class="fa-solid fa-location-dot"></i></div>
+            <div>
+              <h4>
+                <span class="lang-en">Location</span>
+                <span class="lang-zh">地区</span>
+              </h4>
+              <p>Greater Cincinnati, Ohio</p>
+            </div>
+          </div>
+          <div class="contact-item">
+            <div class="contact-item-icon"><i class="fa-solid fa-building-columns"></i></div>
+            <div>
+              <h4>
+                <span class="lang-en">Organization Type</span>
+                <span class="lang-zh">组织类型</span>
+              </h4>
+              <p>
+                <span class="lang-en">Non-Profit Cultural Organization</span>
+                <span class="lang-zh">非营利文化组织</span>
+              </p>
+            </div>
+          </div>
+          <div class="contact-item">
+            <div class="contact-item-icon"><i class="fa-solid fa-calendar-days"></i></div>
+            <div>
+              <h4>
+                <span class="lang-en">Founded</span>
+                <span class="lang-zh">成立时间</span>
+              </h4>
+              <p>2023</p>
+            </div>
+          </div>
+          <div class="contact-item">
+            <div class="contact-item-icon"><i class="fa-solid fa-users"></i></div>
+            <div>
+              <h4>
+                <span class="lang-en">Board Director</span>
+                <span class="lang-zh">主任</span>
+              </h4>
+              <p>Baogang Liu <span class="lang-zh">（刘宝刚）</span></p>
+            </div>
+          </div>
+        </div>
+
+        <form class="contact-form" id="contactForm">
+          <div class="form-group">
+            <label for="contactName">
+              <span class="lang-en">Your Name</span>
+              <span class="lang-zh">姓名</span>
+            </label>
+            <input type="text" id="contactName" placeholder="e.g. Jane Smith" required />
+          </div>
+          <div class="form-group">
+            <label for="contactEmail">
+              <span class="lang-en">Email Address</span>
+              <span class="lang-zh">电子邮箱</span>
+            </label>
+            <input type="email" id="contactEmail" placeholder="jane@example.com" required />
+          </div>
+          <div class="form-group">
+            <label for="contactSubject">
+              <span class="lang-en">Subject</span>
+              <span class="lang-zh">主题</span>
+            </label>
+            <select id="contactSubject">
+              <option value="membership">
+                <span class="lang-en">Membership Inquiry</span>
+              </option>
+              <option value="collaboration">Collaboration / Partnership</option>
+              <option value="events">Events &amp; Tickets</option>
+              <option value="other">Other</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="contactMessage">
+              <span class="lang-en">Message</span>
+              <span class="lang-zh">留言</span>
+            </label>
+            <textarea id="contactMessage" rows="4" placeholder="Tell us how we can help..."></textarea>
+          </div>
+          <button type="submit" class="submit-btn">
+            <span class="lang-en">Send Message</span>
+            <span class="lang-zh">发送留言</span>
+          </button>
+          <p class="form-success" id="formSuccess" style="display:none;">
+            <span class="lang-en">✅ Thank you! We'll be in touch soon.</span>
+            <span class="lang-zh">✅ 感谢您的留言！我们将尽快回复。</span>
+          </p>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== STORE ===== -->
+  <section class="store-section" id="store">
+    <div class="container">
+      <div class="section-header">
+        <div class="section-tag">
+          <span class="lang-en">Shop</span>
+          <span class="lang-zh">商店</span>
+        </div>
+        <h2 class="section-title">
+          <span class="lang-en">Online Store</span>
+          <span class="lang-zh">线上商城</span>
+        </h2>
+        <p class="section-subtitle">
+          <span class="lang-en">Support OCOA by shopping our merchandise — costumes, accessories, and cultural gifts.</span>
+          <span class="lang-zh">通过购买我们的周边商品支持OCOA——服装、配饰及文化礼品应有尽有。</span>
+        </p>
+      </div>
+      <div class="store-grid">
+        <div class="store-card">
+          <div class="apparel-photos">
+            <a href="assets/apparel-01.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-01.jpg" alt="Gala group photo" loading="lazy" /></a>
+            <a href="assets/apparel-02.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-02.jpg" alt="Gala performance photo 2" loading="lazy" /></a>
+            <a href="assets/apparel-03.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-03.jpg" alt="Gala performance photo 3" loading="lazy" /></a>
+            <a href="assets/apparel-04.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-04.jpg" alt="Gala performance photo 4" loading="lazy" /></a>
+            <a href="assets/apparel-05.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-05.jpg" alt="Gala performance photo 5" loading="lazy" /></a>
+            <a href="assets/apparel-06.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-06.jpg" alt="Gala performance photo 6" loading="lazy" /></a>
+            <a href="assets/apparel-07.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-07.jpg" alt="Gala performance photo 7" loading="lazy" /></a>
+            <a href="assets/apparel-08.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-08.jpg" alt="Gala performance photo 8" loading="lazy" /></a>
+            <a href="assets/apparel-09.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-09.jpg" alt="Gala performance photo 9" loading="lazy" /></a>
+            <a href="assets/apparel-10.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-10.jpg" alt="Gala performance photo 10" loading="lazy" /></a>
+            <a href="assets/apparel-11.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-11.jpg" alt="Gala performance photo 11" loading="lazy" /></a>
+            <a href="assets/apparel-12.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-12.jpg" alt="Gala performance photo 12" loading="lazy" /></a>
+          </div>
+          <details class="apparel-more">
+            <summary><span class="lang-en">More photos (38)</span><span class="lang-zh">更多照片（38张）</span></summary>
+            <div class="apparel-photos">
+              <a href="assets/apparel-13.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-13.jpg" alt="Performance photo 13" loading="lazy" /></a>
+              <a href="assets/apparel-14.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-14.jpg" alt="Performance photo 14" loading="lazy" /></a>
+              <a href="assets/apparel-15.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-15.jpg" alt="Performance photo 15" loading="lazy" /></a>
+              <a href="assets/apparel-16.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-16.jpg" alt="Performance photo 16" loading="lazy" /></a>
+              <a href="assets/apparel-17.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-17.jpg" alt="Performance photo 17" loading="lazy" /></a>
+              <a href="assets/apparel-18.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-18.jpg" alt="Performance photo 18" loading="lazy" /></a>
+              <a href="assets/apparel-19.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-19.jpg" alt="Performance photo 19" loading="lazy" /></a>
+              <a href="assets/apparel-20.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-20.jpg" alt="Performance photo 20" loading="lazy" /></a>
+              <a href="assets/apparel-21.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-21.jpg" alt="Performance photo 21" loading="lazy" /></a>
+              <a href="assets/apparel-22.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-22.jpg" alt="Performance photo 22" loading="lazy" /></a>
+              <a href="assets/apparel-23.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-23.jpg" alt="Performance photo 23" loading="lazy" /></a>
+              <a href="assets/apparel-24.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-24.jpg" alt="Performance photo 24" loading="lazy" /></a>
+              <a href="assets/apparel-25.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-25.jpg" alt="Performance photo 25" loading="lazy" /></a>
+              <a href="assets/apparel-26.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-26.jpg" alt="Performance photo 26" loading="lazy" /></a>
+              <a href="assets/apparel-27.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-27.jpg" alt="Performance photo 27" loading="lazy" /></a>
+              <a href="assets/apparel-28.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-28.jpg" alt="Performance photo 28" loading="lazy" /></a>
+              <a href="assets/apparel-29.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-29.jpg" alt="Performance photo 29" loading="lazy" /></a>
+              <a href="assets/apparel-30.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-30.jpg" alt="Performance photo 30" loading="lazy" /></a>
+              <a href="assets/apparel-31.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-31.jpg" alt="Performance photo 31" loading="lazy" /></a>
+              <a href="assets/apparel-32.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-32.jpg" alt="Performance photo 32" loading="lazy" /></a>
+              <a href="assets/apparel-33.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-33.jpg" alt="Performance photo 33" loading="lazy" /></a>
+              <a href="assets/apparel-34.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-34.jpg" alt="Performance photo 34" loading="lazy" /></a>
+              <a href="assets/apparel-35.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-35.jpg" alt="Performance photo 35" loading="lazy" /></a>
+              <a href="assets/apparel-36.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-36.jpg" alt="Performance photo 36" loading="lazy" /></a>
+              <a href="assets/apparel-37.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-37.jpg" alt="Performance photo 37" loading="lazy" /></a>
+              <a href="assets/apparel-38.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-38.jpg" alt="Performance photo 38" loading="lazy" /></a>
+              <a href="assets/apparel-39.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-39.jpg" alt="Performance photo 39" loading="lazy" /></a>
+              <a href="assets/apparel-40.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-40.jpg" alt="Performance photo 40" loading="lazy" /></a>
+              <a href="assets/apparel-41.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-41.jpg" alt="Performance photo 41" loading="lazy" /></a>
+              <a href="assets/apparel-42.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-42.jpg" alt="Performance photo 42" loading="lazy" /></a>
+              <a href="assets/apparel-43.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-43.jpg" alt="Performance photo 43" loading="lazy" /></a>
+              <a href="assets/apparel-44.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-44.jpg" alt="Performance photo 44" loading="lazy" /></a>
+              <a href="assets/apparel-45.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-45.jpg" alt="Performance photo 45" loading="lazy" /></a>
+              <a href="assets/apparel-46.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-46.jpg" alt="Performance photo 46" loading="lazy" /></a>
+              <a href="assets/apparel-47.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-47.jpg" alt="Performance photo 47" loading="lazy" /></a>
+              <a href="assets/apparel-48.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-48.jpg" alt="Performance photo 48" loading="lazy" /></a>
+              <a href="assets/apparel-49.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-49.jpg" alt="Performance photo 49" loading="lazy" /></a>
+              <a href="assets/apparel-50.jpg" target="_blank" rel="noopener noreferrer"><img src="assets/apparel-50.jpg" alt="Performance photo 50" loading="lazy" /></a>
+            </div>
+          </details>
+          <div class="store-card-body">
+            <h3>
+              <span class="lang-en">OCOA Apparel</span>
+              <span class="lang-zh">OCOA 服装</span>
+            </h3>
+            <p>
+              <span class="lang-en">Official OCOA branded clothing and performance wear.</span>
+              <span class="lang-zh">OCOA 官方品牌服装与演出服。</span>
+            </p>
+            <a href="apparel.html" class="store-btn">
+              <span class="lang-en">Shop Now</span>
+              <span class="lang-zh">立即选购</span>
+            </a>
+          </div>
+        </div>
+        <div class="store-card">
+          <div class="store-img-placeholder"><i class="fas fa-record-vinyl"></i></div>
+          <div class="store-card-body">
+            <h3>
+              <span class="lang-en">Performance DVDs</span>
+              <span class="lang-zh">演出DVD</span>
+            </h3>
+            <p>
+              <span class="lang-en">Relive our past performances with high-quality recordings.</span>
+              <span class="lang-zh">高清录像，重温历届精彩演出。</span>
+            </p>
+            <a href="#" class="store-btn">
+              <span class="lang-en">Shop Now</span>
+              <span class="lang-zh">立即选购</span>
+            </a>
+          </div>
+        </div>
+        <div class="store-card">
+          <div class="store-img-placeholder"><i class="fas fa-gift"></i></div>
+          <div class="store-card-body">
+            <h3>
+              <span class="lang-en">Gift Cards</span>
+              <span class="lang-zh">礼品卡</span>
+            </h3>
+            <p>
+              <span class="lang-en">Give the gift of Chinese cultural arts with an OCOA gift card.</span>
+              <span class="lang-zh">赠送中华文化艺术礼品卡，送出最美好的心意。</span>
+            </p>
+            <a href="#" class="store-btn">
+              <span class="lang-en">Shop Now</span>
+              <span class="lang-zh">立即选购</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== DONATE ===== -->
+  <section class="donate-section" id="donate">
+    <div class="container">
+      <div class="section-header">
+        <div class="section-tag">
+          <span class="lang-en">Support Us</span>
+          <span class="lang-zh">支持我们</span>
+        </div>
+        <h2 class="section-title">
+          <span class="lang-en">Support Our Mission</span>
+          <span class="lang-zh">支持我们的使命</span>
+        </h2>
+        <p class="section-subtitle">
+          <span class="lang-en">Your generous donation helps us preserve and promote Chinese performing arts for future generations.</span>
+          <span class="lang-zh">您的慷慨捐助将帮助我们为后代传承和推广中国表演艺术。</span>
+        </p>
+      </div>
+      <div class="donate-wrapper">
+        <div class="donate-info">
+          <h3>
+            <span class="lang-en">Why Donate?</span>
+            <span class="lang-zh">为何捐款？</span>
+          </h3>
+          <ul class="donate-benefits">
+            <li><i class="fas fa-check-circle"></i> <span class="lang-en">Fund performances and cultural events</span><span class="lang-zh">资助演出与文化活动</span></li>
+            <li><i class="fas fa-check-circle"></i> <span class="lang-en">Support costumes and props</span><span class="lang-zh">资助演出服装与道具</span></li>
+            <li><i class="fas fa-check-circle"></i> <span class="lang-en">Preserve Chinese cultural heritage</span><span class="lang-zh">保护中华文化遗产</span></li>
+            <li><i class="fas fa-check-circle"></i> <span class="lang-en">Help grow community outreach programs</span><span class="lang-zh">支持社区推广项目发展</span></li>
+          </ul>
+        </div>
+        <div class="donate-form-card">
+          <h3>
+            <span class="lang-en">Online Donations</span>
+            <span class="lang-zh">在线捐款</span>
+          </h3>
+          <p>
+            <span class="lang-en">Continue to Square's secure checkout to make a donation.</span>
+            <span class="lang-zh">前往 Square 安全付款页面进行捐款。</span>
+          </p>
+          <a class="cta-btn donate-payment-link" href="https://square.link/u/OUEU7fEs" target="_blank" rel="noopener noreferrer">
+            <span class="lang-en">Donate with Square</span>
+            <span class="lang-zh">使用 Square 捐款</span>
+          </a>
+          <div class="donation-qr">
+            <a class="checkout-qr-link" href="https://square.link/u/OUEU7fEs" target="_blank" rel="noopener noreferrer" aria-label="Open Square donation checkout">
+              <img class="checkout-qr" src="assets/donation-qr-code.png" alt="QR code for Square donation checkout" />
+            </a>
+            <p><span class="lang-en">Scan to donate</span><span class="lang-zh">扫码捐款</span></p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== FOOTER ===== -->
+  <footer class="footer">
+    <div class="container">
+      <div class="footer-content">
+        <div class="footer-logo">
+          <img src="assets/unnamed.jpg" alt="OCOA Logo" class="ocoa-logo-footer" />
+        </div>
+        <p class="footer-org-name">
+          <span class="lang-en">Ohio Chinese Opera Association</span>
+          <span class="lang-zh">俄亥俄中国戏曲协会</span>
+        </p>
+        <p class="footer-tagline">
+          <span class="lang-en">Enriching community through the art of Chinese opera &amp; dance.</span>
+          <span class="lang-zh">通过中国戏曲与舞蹈艺术，丰富社区文化。</span>
+        </p>
+        <div class="footer-nav">
+          <a href="#events"><span class="lang-en">Events</span><span class="lang-zh">活动</span></a>
+          <a href="#about"><span class="lang-en">About</span><span class="lang-zh">关于</span></a>
+          <a href="#mission"><span class="lang-en">Mission</span><span class="lang-zh">宗旨</span></a>
+          <a href="#leadership"><span class="lang-en">Leadership</span><span class="lang-zh">领导团队</span></a>
+          <a href="#gallery"><span class="lang-en">Gallery</span><span class="lang-zh">相册</span></a>
+          <a href="#store"><span class="lang-en">Store</span><span class="lang-zh">商店</span></a>
+          <a href="#donate"><span class="lang-en">Donate</span><span class="lang-zh">捐款</span></a>
+          <a href="#contact"><span class="lang-en">Contact</span><span class="lang-zh">联系</span></a>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <p>
+          <span class="lang-en">© 2026 Ohio Chinese Opera Association · Greater Cincinnati, Ohio · All Rights Reserved</span>
+          <span class="lang-zh">© 2026 俄亥俄中国戏曲协会 · 大辛辛那提地区 · 保留所有权利</span>
+        </p>
+        <p>Website is designed and maintained by FOXDigitals</p>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Lightbox -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Image viewer">
+    <button class="lightbox-close" id="lightboxClose" aria-label="Close">✕</button>
+    <button class="lightbox-prev" id="lightboxPrev" aria-label="Previous">&#8592;</button>
+    <div class="lightbox-content">
+      <div class="lightbox-img-wrapper" id="lightboxImgWrapper">
+        <div class="lightbox-placeholder" id="lightboxPlaceholder"></div>
+      </div>
+      <div class="lightbox-caption" id="lightboxCaption"></div>
+    </div>
+    <button class="lightbox-next" id="lightboxNext" aria-label="Next">&#8594;</button>
+  </div>
+
+  <script src="ticket-checkout.js"></script>
+  <script src="script.js"></script>
+</body>
+
+</html>

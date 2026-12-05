@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: ocoa-website
+    runtime: node
+    plan: starter
+    rootDir: OCOAWebNew
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: SQUARE_ENVIRONMENT
+        value: sandbox
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: SQUARE_LOCATION_ID
+        sync: false
+      - key: SQUARE_ACCESS_TOKEN
+        sync: false
