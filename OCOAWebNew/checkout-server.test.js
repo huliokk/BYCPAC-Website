@@ -11,9 +11,9 @@ const selection = { adults: 2, children: 3, donationCents: 1234, idempotencyKey:
 const pricing = { ticketPricingVersion: 1, adultCents: 2600, childCents: 1600,
     maxTickets: 10, maxDonationCents: 50000, environment: 'production' };
 
-async function withServer(squareFetch, run) {
+async function withServer(squareFetch, run, couponStore) {
     const config = { environment: 'production', accessToken: 'private-token', locationId: 'location', publicOrigin: 'https://ocoa.example' };
-    const server = createServer(config, squareFetch);
+    const server = createServer(config, squareFetch, couponStore);
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     const base = `http://127.0.0.1:${server.address().port}`;
     try {
@@ -60,7 +60,7 @@ test('creates production checkout with exact adult, child and donation total and
         assert.equal(request.checkout_options.allow_tipping, false);
         assert.match(request.payment_note, /2 adult, 3 child, donation \$12\.34/);
         assert.equal(response.headers.get('cache-control'), 'no-store');
-        for (const name of ['checkout-server.js', 'ticket-order.js', '.env', 'SANDBOX-SETUP.md', 'sandbox-hosted.js', 'sandbox-server.js']) {
+        for (const name of ['checkout-server.js', 'ticket-order.js', 'coupon-store.js', 'coupon-registration.js', '.env', 'SANDBOX-SETUP.md', 'sandbox-hosted.js', 'sandbox-server.js']) {
             assert.equal((await fetch(`${base}/${name}`)).status, 404);
         }
         const html = await (await fetch(base)).text();
@@ -148,6 +148,40 @@ test('requires explicit production configuration and HTTPS', () => {
     assert.equal(loadConfig(env).listenHost, '0.0.0.0');
 });
 
+test('coupon preview does not reserve tickets and insufficient allowance rejects checkout before Square', async () => {
+    let calls = 0;
+    const store = {
+        remaining: async () => 3,
+        reserve: async () => {
+            const error = new Error('Only 3 complimentary tickets remain.');
+            error.status = 409;
+            error.rejected = true;
+            throw error;
+        }
+    };
+    await withServer(async () => { calls++; }, async base => {
+        const settings = await (await fetch(`${base}/api/checkout-config`)).json();
+        assert.equal(settings.couponEnabled, true);
+        assert.equal(settings.couponCode, undefined);
+        const preview = await fetch(`${base}/api/coupon-check`, {
+            method: 'POST', headers: { Origin: 'https://ocoa.example', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ couponCode: 'GalaFreeAdmission' })
+        });
+        assert.deepEqual(await preview.json(), { valid: true, remainingTickets: 3 });
+        const response = await post(base, { ...selection, couponCode: 'GalaFreeAdmission',
+            registrantName: 'Test Registration', registrantEmail: 'test@example.com' });
+        assert.equal(response.status, 409);
+        assert.equal((await response.json()).rejected, true);
+        assert.equal(calls, 0);
+    }, store);
+    await withServer(async () => { calls++; }, async base => {
+        const response = await post(base, { ...selection, couponCode: 'GalaFreeAdmission',
+            registrantName: 'Test Registration', registrantEmail: 'test@example.com' });
+        assert.equal(response.status, 503);
+        assert.equal(calls, 0);
+    });
+});
+
 async function setupPage(responses, storage = new Map(), settings = pricing) {
     const input = value => ({ value, disabled: false, addEventListener(event, handler) { this.change = handler; } });
     const form = { addEventListener(event, handler) { this.submit = handler; } };
@@ -158,8 +192,15 @@ async function setupPage(responses, storage = new Map(), settings = pricing) {
     const status = {};
     const button = {};
     const reset = { addEventListener(event, handler) { this.click = handler; } };
+    const coupon = input('');
+    const name = input('');
+    const email = input('');
+    const apply = { addEventListener(event, handler) { this.click = handler; } };
+    const confirmation = { hidden: true };
     const elements = { ticketForm: form, ticketAdults: adults, ticketChildren: children, ticketDonation: donation,
-        ticketTotal: total, ticketStatus: status, ticketPayButton: button, ticketError: {}, ticketReset: reset };
+        ticketTotal: total, ticketStatus: status, ticketPayButton: button, ticketError: {}, ticketReset: reset,
+        ticketCoupon: coupon, ticketApplyCoupon: apply, ticketCouponFields: {}, ticketCouponStatus: {},
+        ticketRegistrantFields: {}, ticketRegistrantName: name, ticketRegistrantEmail: email, ticketConfirmation: confirmation };
     const requests = [];
     let redirected;
     const context = { document: { getElementById: id => elements[id] }, window: { location: { assign(url) { redirected = url; } } },
@@ -174,9 +215,10 @@ async function setupPage(responses, storage = new Map(), settings = pricing) {
         } };
     vm.runInNewContext(fs.readFileSync(require.resolve('./ticket-checkout.js'), 'utf8'), context);
     await context.window.initializeTicketCheckout({ prefix: 'ticket', formId: 'ticketForm',
-        configEndpoint: '/api/checkout-config', paymentEndpoint: '/api/payment-link',
+        configEndpoint: '/api/checkout-config', paymentEndpoint: '/api/payment-link', couponEndpoint: '/api/coupon-check',
         adultCents: 2600, childCents: 1600, storageKey: 'checkout-test' });
-    return { form, adults, children, donation, total, button, status, reset, requests, storage, redirect: () => redirected,
+    return { form, adults, children, donation, total, button, status, reset, requests, storage, coupon, name, email, apply, confirmation,
+        redirect: () => redirected,
         setEnvironment: environment => { settings = { ...settings, environment }; } };
 }
 
@@ -198,6 +240,49 @@ test('registration shows exact live total, rejects invalid amounts, and preserve
     reload.reset.click();
     assert.equal(reload.adults.disabled, false);
     assert.equal(reload.storage.size, 0);
+});
+
+test('coupon UI keeps donation payable, requires contact and confirms a free order without redirecting', async () => {
+    const page = await setupPage([
+        { ok: true, body: { valid: true, remainingTickets: 20 } },
+        { ok: true, body: { registered: true, orderId: 'free-order', amountCents: 0, environment: 'production' } }
+    ], new Map(), { ...pricing, couponEnabled: true });
+    page.coupon.value = 'GalaFreeAdmission';
+    await page.apply.click();
+    assert.equal(page.total.textContent, '$12.34');
+    assert.equal(page.button.disabled, true);
+    page.name.value = 'Test Registration';
+    page.email.value = 'test@example.com';
+    page.name.change();
+    assert.equal(page.button.disabled, false);
+    page.donation.value = '0';
+    page.donation.change();
+    assert.equal(page.total.textContent, '$0.00');
+    assert.match(page.button.innerHTML, /Confirm free registration/);
+    await page.form.submit({ preventDefault() {} });
+    assert.equal(page.requests[1].couponCode, 'GalaFreeAdmission');
+    assert.equal(page.confirmation.hidden, false);
+    assert.match(page.confirmation.textContent, /free-order/);
+    assert.equal(page.redirect(), undefined);
+    assert.equal(page.button.disabled, true);
+    assert.equal(page.coupon.disabled, true);
+    await page.form.submit({ preventDefault() {} });
+    assert.equal(page.requests.length, 2);
+});
+
+test('editing the applied coupon restores ticket prices and invalid coupons never apply a discount', async () => {
+    const page = await setupPage([
+        { ok: true, body: { valid: true, remainingTickets: 5 } },
+        { ok: false, body: { error: 'This coupon code is not valid.' } }
+    ], new Map(), { ...pricing, couponEnabled: true });
+    page.coupon.value = 'GalaFreeAdmission';
+    await page.apply.click();
+    assert.equal(page.total.textContent, '$12.34');
+    page.coupon.value = 'wrong';
+    page.coupon.change();
+    assert.equal(page.total.textContent, '$112.34');
+    await page.apply.click();
+    assert.equal(page.total.textContent, '$112.34');
 });
 
 test('registration rejects wrong totals/URLs and allows a fresh selection after a definitive rejection', async () => {

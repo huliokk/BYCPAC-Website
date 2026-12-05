@@ -83,6 +83,13 @@ body::before {
   border-radius: var(--radius-sm);
   font: inherit;
 }
+#ticketCouponFields { margin-top: 20px; }
+#ticketCouponFields > label { display: inline-flex; flex-direction: column; gap: 6px; margin-right: 12px; }
+#ticketCouponFields input { padding: 10px; border: 1px solid var(--text-muted); border-radius: var(--radius-sm); font: inherit; max-width: 100%; }
+#ticketRegistrantFields { margin-top: 16px; }
+#ticketRegistrantFields label { flex: 1 1 220px; min-width: 0; }
+#ticketRegistrantFields input { width: 100%; }
+#ticketConfirmation { overflow-wrap: anywhere; }
 .ticket-total { font-weight: 600; color: var(--gold-light); }
 .ticket-validation { color: #ffb4a9; }
 .ticket-validation:empty { display: none; }

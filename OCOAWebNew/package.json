@@ -6,10 +6,12 @@
   },
   "scripts": {
     "start": "node checkout-server.js",
-    "test": "node --test sandbox-server.test.js sandbox-ticket.test.js sandbox-hosted.test.js checkout-server.test.js gmail-oauth.test.js"
+    "test:coupon-db": "node --test coupon-store.integration.test.js",
+    "test": "node --test sandbox-server.test.js sandbox-ticket.test.js sandbox-hosted.test.js checkout-server.test.js coupon-registration.test.js gmail-oauth.test.js"
   },
   "dependencies": {
     "google-auth-library": "^10.9.1",
-    "nodemailer": "^10.6.1"
+    "nodemailer": "^10.6.1",
+    "pg": "^8.16.3"
   }
 }

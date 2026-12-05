@@ -152,6 +152,22 @@
               <input id="ticketDonation" type="text" inputmode="decimal" maxlength="8" value="0" aria-describedby="ticketHelp ticketError" />
             </label>
           </div>
+          <div id="ticketCouponFields" hidden>
+            <label for="ticketCoupon"><span class="lang-en">Coupon code</span><span class="lang-zh">优惠码</span>
+              <input id="ticketCoupon" type="text" maxlength="50" autocomplete="off" />
+            </label>
+            <button class="cta-btn cta-btn--outline" id="ticketApplyCoupon" type="button"><span class="lang-en">Apply coupon</span><span class="lang-zh">使用优惠码</span></button>
+            <p id="ticketCouponStatus" role="status" aria-live="polite"></p>
+            <div class="ticket-quantities" id="ticketRegistrantFields" hidden>
+              <label for="ticketRegistrantName"><span class="lang-en">Registration name</span><span class="lang-zh">登记姓名</span>
+                <input id="ticketRegistrantName" type="text" maxlength="100" autocomplete="name" />
+              </label>
+              <label for="ticketRegistrantEmail"><span class="lang-en">Registration email</span><span class="lang-zh">登记邮箱</span>
+                <input id="ticketRegistrantEmail" type="email" maxlength="254" autocomplete="email" />
+              </label>
+            </div>
+            <p><span class="lang-en">Complimentary tickets are limited to 20 in total. Donations are not discounted. Tickets are reserved when registration or checkout is created, including unpaid checkouts.</span><span class="lang-zh">免费门票总共限 20 张，捐款不享受优惠。创建登记或付款页面时即预留门票，包括尚未付款的订单。</span></p>
+          </div>
           <p id="ticketHelp"><span class="lang-en">Select 1–10 tickets. Donation: $0–$500, up to two decimal places. No extra charges are added.</span><span class="lang-zh">请选择 1–10 张门票。捐款为 $0–$500，最多两位小数。不另加费用。</span></p>
           <p id="ticketError" class="ticket-validation" role="status" aria-live="polite"></p>
           <p class="ticket-total"><span class="lang-en">Total:</span><span class="lang-zh">总计：</span> <output id="ticketTotalLive" for="ticketAdults ticketChildren ticketDonation">$26.00</output></p>
@@ -159,6 +175,7 @@
           <button class="cta-btn cta-btn--outline" id="ticketReset" type="button" hidden><span class="lang-en">Start a new selection</span><span class="lang-zh">重新选择</span></button>
         </form>
         <p id="ticketStatus" role="status" aria-live="polite">Checking checkout availability… / 正在检查付款服务…</p>
+        <p id="ticketConfirmation" role="status" aria-live="polite" hidden></p>
         <noscript><p>JavaScript is required for ticket checkout. / 购买门票需要启用 JavaScript。</p></noscript>
       </div>
       <div class="sandbox-checkout" id="hostedSandboxCheckout" hidden>

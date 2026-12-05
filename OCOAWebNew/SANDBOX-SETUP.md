@@ -25,6 +25,31 @@ For a custom domain, configure it on Render and update `PUBLIC_BASE_URL` to that
 
 Checkout requests are limited to 60 per minute and 5 concurrent Square calls per server process. For larger events, review limits and add platform-level abuse protection. There is no event-capacity or reserved-seat tracking. Square receipts are payment receipts, not charitable tax receipts.
 
+### Limited complimentary admission
+
+The deployable form supports the case-sensitive coupon `GalaFreeAdmission` when `COUPON_DATABASE_URL` is configured. It makes all selected adult and child tickets free, with **20 complimentary tickets total**, not 20 registrations. The existing 1-10 tickets per registration limit still applies. Donations are not discounted. Do not publish the code in public promotional text unless unrestricted access is intended.
+
+Coupon users enter their name and email. Square stores these in the order metadata (`registrant_name`, `registrant_email`) and ticket line-item notes. A donation uses Square checkout and is not a confirmed paid registration until payment completes. Without a donation, the server creates a $0 Square order and completes it using `PayOrder` with no payment IDs; the page displays the Square order number. There is no charge, separate issued ticket, or guaranteed email receipt for a free order.
+
+PostgreSQL stores the reserved ticket count, checkout keys, selection fingerprints, and Square results, not the registrant's name or email directly. A transaction locks the campaign counter before allocating tickets. Sandbox and production use separate campaigns. Retries with the same key and selection reuse the allocation and Square idempotency keys, including across deployments.
+
+Tickets count toward the allowance as soon as checkout/registration is requested. **Abandoned checkouts and uncertain or failed Square requests retain their reservations.** Never reset the counter, delete reservations, or reuse a new empty production database to restore capacity: an existing checkout might still be payable. Organizer review and confirmed cancellation of outstanding Square orders/links are required before any manual reclamation. There is no automated reservation expiry or administrator release UI.
+
+#### Development on Render Free PostgreSQL
+
+Keep the existing production service unchanged. Create a separate **Free** Render Postgres database and **Free** Web Service in the same region:
+
+- Repository: the same website repository; select the development branch containing the coupon changes.
+- Root directory: `OCOAWebNew`; build: `npm ci`; health check: `/health`.
+- Start: `COUPON_TEST_DATABASE_URL="$COUPON_DATABASE_URL" npm run test:coupon-db && npm start`.
+- `SQUARE_ENVIRONMENT=sandbox`; enter matching sandbox token/location privately.
+- `PUBLIC_BASE_URL`: the new development service's exact HTTPS origin.
+- `COUPON_DATABASE_URL`: the database's internal connection URL, entered privately in the development service only. Never paste it into source files or chat.
+
+The start command runs a real PostgreSQL integration test with two independent pools, concurrent allocations reaching exactly 20 tickets, retries, and reconnection persistence. It removes only its own randomly named test campaign and does not consume the sandbox coupon allowance. Startup fails explicitly if the integration test or configured database is unavailable. Normal paid checkout remains available without coupon setup when `COUPON_DATABASE_URL` is absent.
+
+Render Free Postgres [expires after 30 days and has no backups](https://render.com/docs/free#free-postgres). Use it for development only. Before enabling the production coupon, choose durable storage and migrate any existing production campaign and reservations intact. Changing the Square location or replacing the database also changes/reset its campaign; do not do this while registrations or outstanding coupon checkouts exist. Never copy live Square credentials into the sandbox service.
+
 ### Local test of the deployable server
 
 In the same PowerShell terminal where you set your sandbox credentials:

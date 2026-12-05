@@ -4,6 +4,8 @@ const http = require('node:http');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { livePricing, validSelection, createPaymentLink } = require('./ticket-order');
+const { CouponStore } = require('./coupon-store');
+const { couponCode, registerWithCoupon } = require('./coupon-registration');
 
 const files = new Set(['index.html', 'script.js', 'style.css', 'apparel.html', 'apparel.js', 'ticket-checkout.js']);
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -27,10 +29,11 @@ function loadConfig(env) {
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be between 1 and 65535.');
     return { environment: env.SQUARE_ENVIRONMENT, accessToken: env.SQUARE_ACCESS_TOKEN,
         locationId: env.SQUARE_LOCATION_ID, publicOrigin: url.origin, port,
+        couponDatabaseUrl: env.COUPON_DATABASE_URL,
         listenHost: local ? '127.0.0.1' : '0.0.0.0' };
 }
 
-function createServer(config, squareFetch = fetch) {
+function createServer(config, squareFetch = fetch, couponStore) {
     let requestCount = 0;
     let windowStart = Date.now();
     let inFlight = 0;
@@ -51,9 +54,10 @@ function createServer(config, squareFetch = fetch) {
         }
         if (req.method === 'GET' && url.pathname === '/health') return json(200, { status: 'ok' });
         if (req.method === 'GET' && url.pathname === '/api/checkout-config') {
-            return json(200, { ticketPricingVersion: 1, ...livePricing, environment: config.environment });
+            return json(200, { ticketPricingVersion: 1, ...livePricing, environment: config.environment,
+                ...(couponStore ? { couponEnabled: true } : {}) });
         }
-        if (req.method === 'POST' && url.pathname === '/api/payment-link') {
+        if (req.method === 'POST' && ['/api/payment-link', '/api/coupon-check'].includes(url.pathname)) {
             if (req.headers.origin !== config.publicOrigin ||
                 !/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers['content-type'] || '')) {
                 return json(403, { error: 'Invalid request origin or content type.', rejected: true });
@@ -83,14 +87,32 @@ function createServer(config, squareFetch = fetch) {
                 if (!(error instanceof SyntaxError)) console.error('Unable to read checkout request:', error.code || error.name);
                 return json(400, { error: 'Invalid checkout request.', rejected: true });
             }
+            if (url.pathname === '/api/coupon-check') {
+                if (!couponStore) return json(503, { error: 'Coupons are not available. Contact the organizer.', rejected: true });
+                if (!input || input.couponCode !== couponCode) {
+                    return json(400, { error: 'This coupon code is not valid.', rejected: true });
+                }
+                try {
+                    const remainingTickets = await couponStore.remaining(`${config.environment}:${config.locationId}:2027-gala`);
+                    return json(200, { valid: true, remainingTickets });
+                } catch (error) {
+                    console.error('Unable to check coupon availability:', error.code || error.name);
+                    return json(503, { error: 'Unable to check coupon availability. Please retry.', rejected: false });
+                }
+            }
             if (!validSelection(input, livePricing)) {
                 return json(400, { error: 'Select 1–10 tickets and a donation from $0 to $500.', rejected: true });
             }
             inFlight++;
             try {
-                return json(200, await createPaymentLink(config, input, livePricing, squareFetch));
+                return json(200, input.couponCode !== undefined && input.couponCode !== ''
+                    ? await registerWithCoupon(config, input, couponStore, squareFetch)
+                    : await createPaymentLink(config, input, livePricing, squareFetch));
             } catch (error) {
                 console.error('Checkout creation failed:', error.name);
+                if (error.rejected === true && error.status) {
+                    return json(error.status, { error: error.message, rejected: true });
+                }
                 return json(502, { error: 'Unable to confirm checkout creation. Retry the same selection or contact the organizer.',
                     rejected: error.rejected === true });
             } finally {
@@ -118,7 +140,7 @@ function createServer(config, squareFetch = fetch) {
     return server;
 }
 
-if (require.main === module) {
+async function start() {
     let config;
     try {
         config = loadConfig(process.env);
@@ -126,7 +148,18 @@ if (require.main === module) {
         console.error(`Checkout server configuration error: ${error.message}`);
         process.exit(1);
     }
-    const server = createServer(config);
+    let couponStore;
+    if (config.couponDatabaseUrl) {
+        couponStore = new CouponStore(config.couponDatabaseUrl);
+        try {
+            await couponStore.initialize(`${config.environment}:${config.locationId}:2027-gala`);
+        } catch (error) {
+            console.error('Coupon database setup failed:', error.code || error.name);
+            await couponStore.close();
+            process.exit(1);
+        }
+    }
+    const server = createServer(config, fetch, couponStore);
     server.on('error', error => {
         console.error('Checkout server could not start:', error.code);
         process.exit(1);
@@ -134,7 +167,15 @@ if (require.main === module) {
     server.listen(config.port, config.listenHost, () => {
         console.log(`${config.environment === 'production' ? 'LIVE PAYMENTS' : 'Sandbox only'}: ${config.publicOrigin}/#events`);
     });
-    process.on('SIGTERM', () => server.close(() => process.exit(0)));
+    process.on('SIGTERM', () => server.close(async () => {
+        if (couponStore) await couponStore.close();
+        process.exit(0);
+    }));
 }
+
+if (require.main === module) start().catch(error => {
+    console.error('Checkout startup failed:', error.code || error.name);
+    process.exit(1);
+});
 
 module.exports = { createServer, loadConfig };

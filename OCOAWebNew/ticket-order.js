@@ -23,13 +23,31 @@ function checkoutError(message, rejected = false) {
     return error;
 }
 
-async function createPaymentLink(config, input, pricing, squareFetch = fetch) {
-    const sandbox = config.environment === 'sandbox';
-    const origin = sandbox ? 'https://connect.squareupsandbox.com' : 'https://connect.squareup.com';
+function buildOrder(config, input, pricing, details = {}) {
     const lineItems = [];
     if (input.adults) lineItems.push({ name: '2027 Gala - Adult ticket', quantity: String(input.adults), base_price_money: { amount: pricing.adultCents, currency: 'USD' } });
     if (input.children) lineItems.push({ name: '2027 Gala - Child ticket', quantity: String(input.children), base_price_money: { amount: pricing.childCents, currency: 'USD' } });
     if (input.donationCents) lineItems.push({ name: 'Optional donation', quantity: '1', base_price_money: { amount: input.donationCents, currency: 'USD' } });
+    if (details.note) {
+        for (const item of lineItems) {
+            if (item.name !== 'Optional donation') item.note = details.note;
+        }
+    }
+    return { location_id: config.locationId, reference_id: input.idempotencyKey, line_items: lineItems,
+        ...(details.metadata ? { metadata: details.metadata } : {}) };
+}
+
+function verifyOrder(order, config, total, orderId) {
+    if (!order || typeof order.id !== 'string' || !order.id || (orderId && order.id !== orderId) ||
+        order.location_id !== config.locationId || !order.total_money ||
+        order.total_money.currency !== 'USD' || order.total_money.amount !== total) {
+        throw checkoutError('Square checkout total could not be verified.');
+    }
+}
+
+async function createPaymentLink(config, input, pricing, squareFetch = fetch, details = {}) {
+    const sandbox = config.environment === 'sandbox';
+    const origin = sandbox ? 'https://connect.squareupsandbox.com' : 'https://connect.squareup.com';
     const response = await squareFetch(`${origin}/v2/online-checkout/payment-links`, {
         method: 'POST',
         headers: {
@@ -39,7 +57,7 @@ async function createPaymentLink(config, input, pricing, squareFetch = fetch) {
         },
         body: JSON.stringify({
             idempotency_key: input.idempotencyKey,
-            order: { location_id: config.locationId, reference_id: input.idempotencyKey, line_items: lineItems },
+            order: buildOrder(config, input, pricing, details),
             checkout_options: { allow_tipping: false, ask_for_shipping_address: false },
             payment_note: `${sandbox ? 'Sandbox test: ' : ''}2027 Chinese New Year Gala: ${input.adults} adult, ${input.children} child, donation $${(input.donationCents / 100).toFixed(2)}`
         }),
@@ -63,11 +81,8 @@ async function createPaymentLink(config, input, pricing, squareFetch = fetch) {
     const orders = result.related_resources && result.related_resources.orders;
     const order = Array.isArray(orders) ? orders.find(candidate => candidate && candidate.id === link.order_id) : null;
     const total = amountCents(input, pricing);
-    if (!order || order.location_id !== config.locationId || !order.total_money ||
-        order.total_money.currency !== 'USD' || order.total_money.amount !== total) {
-        throw checkoutError('Square checkout total could not be verified.');
-    }
+    verifyOrder(order, config, total, link.order_id);
     return { url: url.href, orderId: link.order_id, amountCents: total, environment: config.environment };
 }
 
-module.exports = { livePricing, sandboxPricing, validSelection, amountCents, createPaymentLink };
+module.exports = { livePricing, sandboxPricing, validSelection, amountCents, createPaymentLink, buildOrder, verifyOrder };
