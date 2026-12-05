@@ -19,7 +19,7 @@
     <p>Keep ticket links private. Scanning shows validity; only signed-in staff can mark admission. / 请勿公开门票链接。扫描可查看有效性，仅已登录工作人员可登记入场。</p>
     <section id="ticketList" aria-label="Ticket QR codes / 门票二维码"></section>
     <section id="staffSection" hidden>
-      <h2>Staff check-in / 工作人员登记入场</h2>
+      <h2>Staff / 工作人员</h2>
       <p id="staffStatus" role="status" aria-live="polite"></p>
       <form id="staffLogin" hidden>
         <label for="staffPassword">Staff password / 工作人员密码</label>
@@ -27,6 +27,14 @@
         <button type="submit">Sign in / 登录</button>
       </form>
       <button id="checkIn" type="button" hidden>Mark this ticket admitted / 登记此门票已入场</button>
+      <form id="emailCorrection" hidden>
+        <h3>Correct rejected ticket email / 更正被拒绝的门票邮件</h3>
+        <p>For HTTP 403 rejections only. Review every previous attempt in Resend logs first. Never resend an accepted or uncertain delivery. This sends the same tickets, not a new registration. / 仅适用于 HTTP 403 拒绝。请先检查 Resend 中的所有发送记录；不要重发已接收或结果不明的邮件。此操作发送原门票，不会新增登记。</p>
+        <label for="ticketEmail">Correct recipient email / 正确的收件邮箱</label>
+        <input id="ticketEmail" type="email" autocomplete="email" maxlength="254" required />
+        <label><input id="previousAttemptsRejected" type="checkbox" required /> I reviewed every prior attempt in Resend and confirmed all were rejected, with none accepted or uncertain. / 我已检查所有发送记录，确认全部被拒绝，没有已接收或结果不明的发送。</label>
+        <button id="correctEmailButton" type="submit">Send existing tickets / 发送原门票</button>
+      </form>
       <button id="logout" type="button" hidden>Staff sign out / 工作人员退出</button>
     </section>
     <p><button id="refresh" type="button">Refresh status / 刷新状态</button></p>

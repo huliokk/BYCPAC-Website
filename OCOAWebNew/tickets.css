@@ -8,6 +8,7 @@ button, input { font: inherit; border: 1px solid #a28b74; border-radius: 6px; pa
 button { background: #ffd77d; color: #211605; cursor: pointer; margin: 6px 8px 6px 0; }
 button:disabled { cursor: wait; opacity: 0.6; }
 input { width: 100%; max-width: 360px; box-sizing: border-box; }
+input[type="checkbox"] { width: auto; margin-right: 8px; }
 label { display: block; margin-bottom: 8px; }
 .notice { padding: 12px; border: 1px solid #ffd77d; }
 .error { color: #ffb4a9; }

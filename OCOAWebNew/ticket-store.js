@@ -52,7 +52,9 @@ class TicketStore {
                 kind TEXT NOT NULL CHECK (kind IN ('adult','child')),
                 checked_in_at TIMESTAMPTZ,
                 UNIQUE (registration_id, ordinal)
-            )`);
+            );
+            ALTER TABLE gala_ticket_registrations
+                ADD COLUMN IF NOT EXISTS email_history JSONB NOT NULL DEFAULT '[]'::jsonb`);
     }
 
     async transaction(run) {
@@ -204,6 +206,32 @@ class TicketStore {
             AND email_state IN ('pending','failed','sending') AND (email_lease IS NULL OR email_lease < now())
             ORDER BY email_lease NULLS FIRST,created_at LIMIT 5`, [this.campaign]);
         return result.rows.map(row => row.id);
+    }
+
+    async correctRejectedEmail(bookingToken, email, from) {
+        return this.transaction(async client => {
+            const result = await client.query(`SELECT * FROM gala_ticket_registrations
+                WHERE booking_token = $1 AND campaign = $2 FOR UPDATE`, [bookingToken, this.campaign]);
+            const registration = result.rows[0];
+            if (!registration) throw couponError('Registration not found.', 404);
+            if (!['free', 'paid'].includes(registration.state) || registration.email_state !== 'failed' ||
+                registration.email_error !== 'HTTP_403' || registration.email_id || !registration.email_payload) {
+                throw couponError('Only a confirmed registration with a rejected HTTP 403 email can be corrected. Do not resend accepted, active or uncertain deliveries.', 409);
+            }
+            const previous = registration.email_payload;
+            if (previous.from === from && Array.isArray(previous.to) && previous.to.length === 1 && previous.to[0] === email) {
+                throw couponError('This email already targets that address. Normal retries preserve its existing delivery key.', 409);
+            }
+            const payload = { ...previous, from, to: [email] };
+            await client.query(`UPDATE gala_ticket_registrations SET
+                email_history = email_history || jsonb_build_array(jsonb_build_object(
+                    'corrected_at',now(),'previous_attempts_rejected',true,'key',email_key,
+                    'payload',email_payload,'first_attempt',email_first_attempt,'error',email_error)),
+                email_payload = $2::jsonb,email_key = $3,email_first_attempt = NULL,email_lease = NULL,
+                email_id = NULL,email_error = NULL,email_state = 'pending' WHERE id = $1`,
+            [registration.id, JSON.stringify(payload), randomUUID()]);
+            return { emailState: 'pending' };
+        });
     }
 
     async claimEmail(id, payload) {

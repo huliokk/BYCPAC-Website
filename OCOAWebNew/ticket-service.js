@@ -184,6 +184,16 @@ class TicketService {
             subject: 'SANDBOX TEST - 2027 Gala ticket QR codes', text: lines.join('\n'), attachments };
     }
 
+    async correctRejectedEmail(bookingToken, input) {
+        const email = input && typeof input.email === 'string' ? input.email.trim() : '';
+        if (!validToken(bookingToken) || !input || input.previousAttemptsRejected !== true ||
+            !validContact({ registrantName: 'Email correction', registrantEmail: email }) ||
+            /[<>\x00-\x1f\x7f]/.test(email)) {
+            throw couponError('Enter a valid recipient and confirm that every prior attempt was rejected in Resend logs. Do not resend an uncertain delivery.');
+        }
+        return this.store.correctRejectedEmail(bookingToken, email, this.config.emailFrom);
+    }
+
     async deliverEmail(id) {
         const registration = await this.store.byId(id);
         if (!registration || !['free', 'paid'].includes(registration.state) ||

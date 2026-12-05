@@ -5,6 +5,8 @@ const assert = require('node:assert/strict');
 const { createHmac } = require('node:crypto');
 const { PNG } = require('pngjs');
 const jsQR = require('jsqr');
+const fs = require('node:fs');
+const vm = require('node:vm');
 const { TicketService, validSignature, staffCookie, isStaff } = require('./ticket-service');
 const { createServer, loadConfig } = require('./checkout-server');
 const { couponError } = require('./coupon-store');
@@ -240,6 +242,78 @@ test('ticket email preserves payload and provider idempotency across failures an
     }
 });
 
+test('email correction requires a private booking token, valid recipient and explicit provider-log review', async () => {
+    const calls = [];
+    const service = new TicketService(config, {
+        correctRejectedEmail: async (...args) => { calls.push(args); return { emailState: 'pending' }; }
+    }, null);
+    for (const body of [null, {}, { email: 'corrected@example.com' },
+        { email: 'corrected@example.com', previousAttemptsRejected: 'true' },
+        { email: 'bad', previousAttemptsRejected: true },
+        { email: 'a<b>@example.com', previousAttemptsRejected: true },
+        { email: 'a\u0000b@example.com', previousAttemptsRejected: true }]) {
+        await assert.rejects(service.correctRejectedEmail(token, body), /valid recipient/);
+    }
+    const body = { email: ' corrected@example.com ', previousAttemptsRejected: true };
+    await assert.rejects(service.correctRejectedEmail('../invalid', body), /valid recipient/);
+    assert.equal(calls.length, 0);
+    assert.deepEqual(await service.correctRejectedEmail(token, body), { emailState: 'pending' });
+    assert.deepEqual(calls, [[token, 'corrected@example.com', config.emailFrom]]);
+});
+
+test('booking email correction stays staff-only, preserves QR cards on session failure and clears submitted contact', async () => {
+    function element() {
+        return { hidden: true, value: '', checked: false, children: [], handlers: {},
+            addEventListener(name, handler) { this.handlers[name] = handler; },
+            append(...items) { this.children.push(...items); },
+            replaceChildren(...items) { this.children = items; } };
+    }
+    const elements = {};
+    const get = id => elements[id] ||= element();
+    let signedIn = false;
+    let sessionFails = true;
+    let emailState = 'failed';
+    let submitted;
+    const context = {
+        document: { getElementById: get, createElement: element },
+        location: { pathname: `/tickets/${token}` }, AbortSignal, console,
+        setTimeout: () => 1, clearTimeout: () => {},
+        fetch: async (path, options) => {
+            if (path === '/api/staff/session') return sessionFails
+                ? new Response(JSON.stringify({ error: 'Staff session temporarily unavailable.' }), { status: 503 })
+                : json({ authenticated: signedIn });
+            if (path === '/api/staff/login') { signedIn = true; sessionFails = false; return json({ authenticated: true }); }
+            if (path.endsWith('/email-correction')) {
+                submitted = JSON.parse(options.body);
+                emailState = 'accepted';
+                return json({ emailState: 'pending' });
+            }
+            return json({ state: 'free', environment: 'sandbox', adults: 1, children: 1,
+                expected_cents: 0, order_id: 'test-order', email_state: emailState,
+                tickets: [{ token, ordinal: 1, kind: 'adult' }, { token: 'b'.repeat(48), ordinal: 2, kind: 'child' }] });
+        }
+    };
+    vm.runInNewContext(fs.readFileSync(require.resolve('./tickets.js'), 'utf8'), context);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(get('ticketList').children.length, 2);
+    assert.equal(get('emailCorrection').hidden, true);
+    assert.match(get('staffStatus').textContent, /temporarily unavailable/);
+    get('staffPassword').value = config.staffPassword;
+    await get('staffLogin').handlers.submit({ preventDefault() {} });
+    assert.equal(get('staffPassword').value, '');
+    assert.equal(get('emailCorrection').hidden, false);
+    assert.equal(get('checkIn').hidden, true);
+    get('ticketEmail').value = 'corrected@example.com';
+    get('previousAttemptsRejected').checked = true;
+    await get('emailCorrection').handlers.submit({ preventDefault() {} });
+    assert.deepEqual(submitted, { email: 'corrected@example.com', previousAttemptsRejected: true });
+    assert.equal(get('ticketEmail').value, '');
+    assert.equal(get('previousAttemptsRejected').checked, false);
+    assert.equal(get('emailCorrection').hidden, true);
+    assert.equal(get('ticketList').children.length, 2);
+    assert.match(get('emailStatus').textContent, /accepted/);
+});
+
 test('webhook signatures cover the exact raw body and URL; staff cookies expire and reject tampering', () => {
     const url = config.publicOrigin + '/api/square-webhook';
     const body = Buffer.from('{ "type": "payment.updated" }\n');
@@ -276,6 +350,7 @@ test('ticket configuration is opt-in and cannot enable this development feature 
 test('ticket APIs validate signatures, staff auth and origin without admitting visitors on GET', async () => {
     let admitted = 0;
     let notifications = 0;
+    let corrections = 0;
     const service = {
         store: {
             ticket: async () => ({ kind: 'adult', ordinal: 1, state: 'paid', checked_in_at: null }),
@@ -288,6 +363,12 @@ test('ticket APIs validate signatures, staff auth and origin without admitting v
         },
         qr: async () => Buffer.from('test-png'),
         event: async body => { assert.equal(body.type, 'payment.updated'); notifications++; },
+        correctRejectedEmail: async (bookingToken, body) => {
+            assert.equal(bookingToken, token);
+            assert.equal(body.previousAttemptsRejected, true);
+            corrections++;
+            return { emailState: 'pending' };
+        },
         deliverPendingEmails: async () => {}
     };
     const server = createServer(config, undefined, {}, service);
@@ -304,10 +385,19 @@ test('ticket APIs validate signatures, staff auth and origin without admitting v
         assert.equal(admitted, 0);
         assert.equal((await (await fetch(`${base}/api/registrations/${token}`)).json()).id, undefined);
         assert.equal((await post(`/api/tickets/${token}/check-in`)).status, 401);
+        assert.equal((await post(`/api/registrations/${token}/email-correction`)).status, 401);
         assert.equal((await post('/api/staff/login', { password: 'wrong' })).status, 401);
         const login = await post('/api/staff/login', { password: config.staffPassword });
         assert.equal(login.status, 200);
         const cookie = login.headers.get('set-cookie').split(';')[0];
+        const correction = { email: 'corrected@example.com', previousAttemptsRejected: true };
+        assert.equal((await post(`/api/registrations/${token}/email-correction`, correction,
+            { Cookie: cookie, Origin: 'https://other.example' })).status, 403);
+        assert.equal(corrections, 0);
+        const corrected = await post(`/api/registrations/${token}/email-correction`, correction, { Cookie: cookie });
+        assert.equal(corrected.status, 202);
+        assert.deepEqual(await corrected.json(), { emailState: 'pending' });
+        assert.equal(corrections, 1);
         assert.equal((await post(`/api/tickets/${token}/check-in`, {}, { Cookie: cookie, Origin: 'https://other.example' })).status, 403);
         assert.equal(admitted, 0);
         assert.equal((await post(`/api/tickets/${token}/check-in`, {}, { Cookie: cookie })).status, 200);

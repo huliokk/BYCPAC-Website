@@ -7,6 +7,7 @@
     const match = /^\/(ticket|tickets)\/([0-9a-f]{48})$/.exec(location.pathname);
     let authenticated = false;
     let ticket;
+    let booking;
     let timer;
     let polls = 0;
 
@@ -21,9 +22,12 @@
     }
 
     function staffControls() {
+        const correctable = booking && ['free', 'paid'].includes(booking.state) && booking.email_state === 'failed';
+        element('staffSection').hidden = !ticket && !correctable && !authenticated;
         element('staffLogin').hidden = authenticated;
         element('logout').hidden = !authenticated;
         element('checkIn').hidden = !authenticated || !ticket || !['free', 'paid'].includes(ticket.state) || Boolean(ticket.checked_in_at);
+        element('emailCorrection').hidden = !authenticated || !correctable;
     }
 
     function stateMessage(state, checkedIn) {
@@ -79,15 +83,12 @@
             element('sandboxNotice').hidden = result.environment !== 'sandbox';
             status.textContent = stateMessage(result.state, single && result.checked_in_at);
             element('ticketList').replaceChildren();
+            element('staffSection').hidden = false;
             if (single) {
                 ticket = result;
-                element('staffSection').hidden = false;
-                const session = await request('/api/staff/session');
-                if (typeof session.authenticated !== 'boolean') throw new Error('Invalid staff session. / 工作人员会话无效。');
-                authenticated = session.authenticated;
                 element('summary').textContent = `${result.kind === 'adult' ? 'Adult / 成人' : 'Child / 儿童'} · ${result.ordinal}`;
-                staffControls();
             } else {
+                booking = result;
                 if (!Array.isArray(result.tickets)) throw new Error('Tickets could not be loaded. / 无法加载门票。');
                 element('summary').textContent = `Adults / 成人: ${result.adults}; Children / 儿童: ${result.children}; Total / 总额: $${(result.expected_cents / 100).toFixed(2)}; Square: ${result.order_id || 'pending'}`;
                 element('emailStatus').textContent = emailMessage(result.email_state);
@@ -100,6 +101,16 @@
                     timer = setTimeout(load, 5000);
                 }
             }
+            try {
+                const session = await request('/api/staff/session');
+                if (typeof session.authenticated !== 'boolean') throw new Error('Invalid staff session. / 工作人员会话无效。');
+                authenticated = session.authenticated;
+            } catch (error) {
+                authenticated = false;
+                console.error('Unable to verify staff session:', error.name);
+                staffStatus.textContent = error.message;
+            }
+            staffControls();
         } catch (error) {
             console.error('Unable to load tickets:', error.name);
             status.className = 'error';
@@ -115,7 +126,9 @@
             if (result.authenticated !== true) throw new Error('Staff sign-in was not confirmed. / 无法确认登录。');
             authenticated = true;
             staffControls();
-            staffStatus.textContent = 'Staff signed in. Check the ticket status before marking admission. / 工作人员已登录，请核对门票状态后登记入场。';
+            staffStatus.textContent = ticket
+                ? 'Staff signed in. Check the ticket status before marking admission. / 工作人员已登录，请核对门票状态后登记入场。'
+                : 'Staff signed in. Review Resend logs before correcting a rejected email. / 工作人员已登录，更正被拒绝的邮件前请检查 Resend 发送记录。';
         } catch (error) {
             console.error('Staff sign-in failed:', error.name);
             staffStatus.textContent = error.message;
@@ -132,6 +145,28 @@
             staffStatus.textContent = 'Admission recorded. / 已记录入场。';
         } catch (error) {
             console.error('Check-in failed:', error.name);
+            staffStatus.textContent = error.message;
+        } finally {
+            button.disabled = false;
+        }
+    });
+    element('emailCorrection').addEventListener('submit', async event => {
+        event.preventDefault();
+        const button = element('correctEmailButton');
+        button.disabled = true;
+        try {
+            const result = await request(`/api/registrations/${match[2]}/email-correction`, {
+                email: element('ticketEmail').value,
+                previousAttemptsRejected: element('previousAttemptsRejected').checked
+            });
+            if (result.emailState !== 'pending') throw new Error('Email correction was not confirmed. / 无法确认邮件更正。');
+            element('ticketEmail').value = '';
+            element('previousAttemptsRejected').checked = false;
+            polls = 0;
+            await load();
+            staffStatus.textContent = 'Existing tickets queued for the corrected recipient. Check the email status and inbox. / 原门票已排队发送至更正后的邮箱，请检查邮件状态和收件箱。';
+        } catch (error) {
+            console.error('Ticket email correction failed:', error.name);
             staffStatus.textContent = error.message;
         } finally {
             button.disabled = false;

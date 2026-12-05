@@ -66,6 +66,7 @@ test('PostgreSQL persists unique confirmed tickets, atomic admission and leased 
             const claim = claims.find(Boolean);
             await stores[0].finishEmail(free.id, null, 'HTTP_503', claim.lease_token);
             assert.equal((await stores[0].byId(free.id)).email_state, 'failed');
+            await assert.rejects(stores[0].correctRejectedEmail(free.booking_token, 'corrected@example.com', payload.from), /Only a confirmed/);
             await pools[0].pool.query(`UPDATE gala_ticket_registrations SET email_lease = now() - interval '1 second',
                 email_first_attempt = now() - interval '19 hours 59 minutes' WHERE id = $1`, [free.id]);
             const retry = await stores[1].claimEmail(free.id, { ...payload, text: 'Changed payload must not replace the original' });
@@ -76,6 +77,45 @@ test('PostgreSQL persists unique confirmed tickets, atomic admission and leased 
             await stores[1].finishEmail(free.id, 'test-email-accepted', null, retry.lease_token);
             assert.equal((await stores[0].byId(free.id)).email_state, 'accepted');
             assert.equal(await stores[0].claimEmail(free.id, payload), null);
+            await assert.rejects(stores[0].correctRejectedEmail(free.booking_token, 'corrected@example.com', payload.from), /Only a confirmed/);
+
+            const correction = await stores[0].begin({ ...freeInput, idempotencyKey: randomUUID() }, 0);
+            await stores[0].attachOrder(correction.id, { orderId: 'test-email-correction' });
+            await stores[0].confirm(correction.id, 'free');
+            const correctionTickets = await stores[0].tickets(correction.id);
+            const rejectedPayload = { ...payload, attachments: [{ filename: 'original-qr.png', content: 'unchanged-qr' }] };
+            const rejectedClaim = await stores[0].claimEmail(correction.id, rejectedPayload);
+            await assert.rejects(stores[1].correctRejectedEmail(correction.booking_token, 'corrected@example.com', payload.from), /Only a confirmed/);
+            await stores[0].finishEmail(correction.id, null, 'HTTP_403', rejectedClaim.lease_token);
+            await assert.rejects(stores[0].correctRejectedEmail(correction.booking_token, payload.to[0], payload.from), /already targets/);
+            const corrections = await Promise.allSettled(Array.from({ length: 6 }, (_, index) =>
+                stores[index % 2].correctRejectedEmail(correction.booking_token, 'corrected@example.com', 'new-sender@example.com')));
+            assert.equal(corrections.filter(attempt => attempt.status === 'fulfilled').length, 1);
+            for (const attempt of corrections.filter(attempt => attempt.status === 'rejected')) assert.equal(attempt.reason.status, 409);
+            const corrected = await stores[0].byId(correction.id);
+            assert.equal(corrected.registrant_email, correction.registrant_email);
+            assert.equal(corrected.fingerprint, correction.fingerprint);
+            assert.equal(corrected.order_id, 'test-email-correction');
+            assert.deepEqual(await stores[1].tickets(correction.id), correctionTickets);
+            assert.equal(corrected.email_state, 'pending');
+            assert.notEqual(corrected.email_key, rejectedClaim.email_key);
+            assert.equal(corrected.email_first_attempt, null);
+            assert.deepEqual(corrected.email_payload, { ...rejectedPayload, from: 'new-sender@example.com', to: ['corrected@example.com'] });
+            assert.equal(corrected.email_history.length, 1);
+            assert.equal(corrected.email_history[0].previous_attempts_rejected, true);
+            assert.equal(corrected.email_history[0].key, rejectedClaim.email_key);
+            assert.deepEqual(corrected.email_history[0].payload, rejectedPayload);
+            assert.equal(corrected.email_history[0].error, 'HTTP_403');
+            const publicBooking = await stores[1].booking(correction.booking_token);
+            assert.equal(publicBooking.email_history, undefined);
+            assert.equal(publicBooking.email_payload, undefined);
+            const correctedClaim = await stores[1].claimEmail(correction.id, rejectedPayload);
+            assert.deepEqual(correctedClaim.email_payload, corrected.email_payload);
+            await stores[0].finishEmail(correction.id, 'stale-rejected-worker', null, rejectedClaim.lease_token);
+            assert.equal((await stores[1].byId(correction.id)).email_state, 'sending');
+            await stores[1].finishEmail(correction.id, 'corrected-email-accepted', null, correctedClaim.lease_token);
+            assert.equal((await stores[0].byId(correction.id)).email_state, 'accepted');
+            await assert.rejects(stores[0].correctRejectedEmail(correction.booking_token, 'another@example.com', payload.from), /Only a confirmed/);
 
             const expired = await stores[0].begin({ ...freeInput, adults: 10, children: 0, idempotencyKey: randomUUID() }, 0);
             await stores[0].attachOrder(expired.id, { orderId: 'test-expired-email' });

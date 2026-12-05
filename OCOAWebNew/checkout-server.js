@@ -94,6 +94,7 @@ function createServer(config, squareFetch = fetch, couponStore, ticketService) {
         const ticketApi = /^\/api\/tickets\/([0-9a-f]{48})(\/qr\.png)?$/.exec(url.pathname);
         const bookingApi = /^\/api\/registrations\/([0-9a-f]{48})$/.exec(url.pathname);
         const checkIn = /^\/api\/tickets\/([0-9a-f]{48})\/check-in$/.exec(url.pathname);
+        const emailCorrection = /^\/api\/registrations\/([0-9a-f]{48})\/email-correction$/.exec(url.pathname);
         if (ticketPage || ticketApi || bookingApi) res.setHeader('Referrer-Policy', 'no-referrer');
         if (req.method === 'GET' && url.pathname === '/health') return json(200, { status: 'ok' });
         if (req.method === 'GET' && url.pathname === '/api/checkout-config') {
@@ -139,7 +140,7 @@ function createServer(config, squareFetch = fetch, couponStore, ticketService) {
         }
         const checkoutPost = ['/api/payment-link', '/api/coupon-check'].includes(url.pathname);
         const staffPost = ['/api/staff/login', '/api/staff/logout'].includes(url.pathname);
-        if (req.method === 'POST' && (checkoutPost || staffPost || checkIn)) {
+        if (req.method === 'POST' && (checkoutPost || staffPost || checkIn || emailCorrection)) {
             if (req.headers.origin !== config.publicOrigin ||
                 !/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers['content-type'] || '')) {
                 return json(403, { error: 'Invalid request origin or content type.', rejected: true });
@@ -162,7 +163,7 @@ function createServer(config, squareFetch = fetch, couponStore, ticketService) {
                 if (!(error instanceof SyntaxError)) console.error('Unable to read checkout request:', error.code || error.name);
                 return json(error.status || 400, { error: 'Invalid checkout request.', rejected: true });
             }
-            if (staffPost || checkIn) {
+            if (staffPost || checkIn || emailCorrection) {
                 if (!ticketService) return json(503, { error: 'QR tickets are not enabled.' });
                 if (url.pathname === '/api/staff/login') {
                     if (Date.now() - staffWindow >= 60000) { staffWindow = Date.now(); staffAttempts = 0; }
@@ -176,12 +177,18 @@ function createServer(config, squareFetch = fetch, couponStore, ticketService) {
                     res.setHeader('Set-Cookie', `gala_staff=; Path=/api; HttpOnly; SameSite=Strict; Max-Age=0${config.publicOrigin.startsWith('https:') ? '; Secure' : ''}`);
                     return json(200, { authenticated: false });
                 }
-                if (!isStaff(config, req.headers.cookie)) return json(401, { error: 'Staff sign-in is required for check-in.' });
+                if (!isStaff(config, req.headers.cookie)) return json(401, { error: 'Staff sign-in is required for this action.' });
                 try {
+                    if (emailCorrection) {
+                        const result = await ticketService.correctRejectedEmail(emailCorrection[1], input);
+                        json(202, result);
+                        wakeEmails();
+                        return;
+                    }
                     return json(200, await ticketService.store.checkIn(checkIn[1]));
                 } catch (error) {
-                    console.error('Ticket check-in failed:', error.code || error.name);
-                    return json(error.status || 503, { error: error.status ? error.message : 'Unable to confirm check-in. Retry or contact the organizer.' });
+                    console.error('Ticket staff action failed:', error.code || error.name);
+                    return json(error.status || 503, { error: error.status ? error.message : 'Unable to confirm the staff action. Refresh the status or contact the organizer.' });
                 }
             }
             if (url.pathname === '/api/coupon-check') {
