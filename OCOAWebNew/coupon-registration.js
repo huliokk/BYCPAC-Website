@@ -7,6 +7,18 @@ const { couponError } = require('./coupon-store');
 const couponCode = 'GalaFreeAdmission';
 const freePricing = Object.freeze({ ...livePricing, adultCents: 0, childCents: 0 });
 
+function normalizeRegistration(input) {
+    return { ...input, idempotencyKey: input.idempotencyKey.toLowerCase(),
+        registrantName: input.registrantName.trim(), registrantEmail: input.registrantEmail.trim() };
+}
+
+function registrationFingerprint(input) {
+    return createHash('sha256').update(JSON.stringify([
+        input.adults, input.children, input.donationCents, input.couponCode || '',
+        input.registrantName, input.registrantEmail
+    ])).digest('hex');
+}
+
 function validContact(input) {
     return typeof input.registrantName === 'string' && input.registrantName.trim().length >= 1 &&
         input.registrantName.length <= 100 && !/[\x00-\x1f\x7f]/.test(input.registrantName) &&
@@ -44,21 +56,19 @@ async function createFreeOrder(config, input, details, squareFetch) {
     return { registered: true, orderId: order.id, amountCents: 0, environment: config.environment };
 }
 
-async function registerWithCoupon(config, input, store, squareFetch = fetch) {
+async function registerWithCoupon(config, input, store, squareFetch = fetch, checkoutDetails = {}) {
     if (input.couponCode !== couponCode) throw couponError('This coupon code is not valid.');
     if (!validContact(input)) throw couponError('Enter your name and a valid email address for complimentary registration.');
     if (!store) throw couponError('Complimentary registration is not available. Contact the organizer.', 503);
-    const normalized = { ...input, idempotencyKey: input.idempotencyKey.toLowerCase(),
-        registrantName: input.registrantName.trim(), registrantEmail: input.registrantEmail.trim() };
-    const fingerprint = createHash('sha256').update(JSON.stringify([
-        normalized.adults, normalized.children, normalized.donationCents, couponCode,
-        normalized.registrantName, normalized.registrantEmail
-    ])).digest('hex');
+    const normalized = normalizeRegistration(input);
+    const fingerprint = registrationFingerprint(normalized);
     const campaign = `${config.environment}:${config.locationId}:2027-gala`;
     const previous = await store.reserve(campaign, normalized.idempotencyKey, fingerprint, input.adults + input.children);
     if (previous) return previous;
     const details = {
-        metadata: { coupon: couponCode, registrant_name: normalized.registrantName, registrant_email: normalized.registrantEmail },
+        ...checkoutDetails,
+        metadata: { ...checkoutDetails.metadata, coupon: couponCode,
+            registrant_name: normalized.registrantName, registrant_email: normalized.registrantEmail },
         note: `Complimentary admission (${couponCode}). Registrant: ${normalized.registrantName}; email: ${normalized.registrantEmail}`
     };
     // A reservation is retained even if Square times out: the order may already exist.
@@ -74,4 +84,4 @@ async function registerWithCoupon(config, input, store, squareFetch = fetch) {
     }
 }
 
-module.exports = { couponCode, validContact, registerWithCoupon };
+module.exports = { couponCode, validContact, registerWithCoupon, normalizeRegistration, registrationFingerprint };

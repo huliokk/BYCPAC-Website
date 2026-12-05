@@ -197,10 +197,12 @@ async function setupPage(responses, storage = new Map(), settings = pricing) {
     const email = input('');
     const apply = { addEventListener(event, handler) { this.click = handler; } };
     const confirmation = { hidden: true };
+    const booking = { hidden: true };
     const elements = { ticketForm: form, ticketAdults: adults, ticketChildren: children, ticketDonation: donation,
         ticketTotal: total, ticketStatus: status, ticketPayButton: button, ticketError: {}, ticketReset: reset,
         ticketCoupon: coupon, ticketApplyCoupon: apply, ticketCouponFields: {}, ticketCouponStatus: {},
-        ticketRegistrantFields: {}, ticketRegistrantName: name, ticketRegistrantEmail: email, ticketConfirmation: confirmation };
+        ticketRegistrantFields: {}, ticketRegistrantName: name, ticketRegistrantEmail: email, ticketConfirmation: confirmation,
+        ticketBooking: booking, ticketRecordHelp: {} };
     const requests = [];
     let redirected;
     const context = { document: { getElementById: id => elements[id] }, window: { location: { assign(url) { redirected = url; } } },
@@ -217,9 +219,10 @@ async function setupPage(responses, storage = new Map(), settings = pricing) {
     await context.window.initializeTicketCheckout({ prefix: 'ticket', formId: 'ticketForm',
         configEndpoint: '/api/checkout-config', paymentEndpoint: '/api/payment-link', couponEndpoint: '/api/coupon-check',
         adultCents: 2600, childCents: 1600, storageKey: 'checkout-test' });
-    return { form, adults, children, donation, total, button, status, reset, requests, storage, coupon, name, email, apply, confirmation,
+    return { form, adults, children, donation, total, button, status, reset, requests, storage, coupon, name, email, apply, confirmation, booking,
         redirect: () => redirected,
-        setEnvironment: environment => { settings = { ...settings, environment }; } };
+        setEnvironment: environment => { settings = { ...settings, environment }; },
+        setTicketsEnabled: ticketsEnabled => { settings = { ...settings, ticketsEnabled }; } };
 }
 
 test('registration shows exact live total, rejects invalid amounts, and preserves retry key across reloads', async () => {
@@ -332,4 +335,70 @@ test('refresh recovers a sandbox selection without reusing its checkout key for 
     await page.form.submit({ preventDefault() {} });
     assert.notEqual(page.requests[0].idempotencyKey, previousKey);
     assert.equal(page.redirect(), 'https://square.link/u/example');
+});
+
+test('QR registrations require contact for paid orders, retain the booking link and restore contact on retry', async () => {
+    const settings = { ...pricing, environment: 'sandbox', couponEnabled: true, ticketsEnabled: true };
+    const registrationPath = `/tickets/${'a'.repeat(48)}`;
+    const body = { url: 'https://sandbox.square.link/u/example', orderId: 'order-123', amountCents: 11234,
+        environment: 'sandbox', registrationPath, ticketStatus: 'pending' };
+    const page = await setupPage([{ ok: true, body }], new Map(), settings);
+    assert.equal(page.button.disabled, true);
+    page.name.value = 'QR Test Registration';
+    page.email.value = 'qr@example.com';
+    page.name.change();
+    assert.equal(page.button.disabled, false);
+    await page.form.submit({ preventDefault() {} });
+    assert.equal(page.requests[0].registrantName, 'QR Test Registration');
+    assert.equal(page.requests[0].registrantEmail, 'qr@example.com');
+    assert.equal(page.booking.href, registrationPath);
+    assert.equal(page.redirect(), body.url);
+    const reload = await setupPage([{ ok: true, body: { ...body, ticketStatus: 'paid' } }], page.storage, settings);
+    assert.equal(reload.name.value, 'QR Test Registration');
+    assert.equal(reload.email.value, 'qr@example.com');
+    assert.equal(reload.booking.hidden, false);
+    await reload.form.submit({ preventDefault() {} });
+    assert.deepEqual(reload.requests[0], page.requests[0]);
+    assert.equal(reload.redirect(), registrationPath);
+});
+
+test('free QR registration opens its ticket page and rejects unsafe booking links', async () => {
+    const settings = { ...pricing, environment: 'sandbox', couponEnabled: true, ticketsEnabled: true };
+    const registrationPath = `/tickets/${'b'.repeat(48)}`;
+    const page = await setupPage([
+        { ok: true, body: { valid: true, remainingTickets: 20 } },
+        { ok: true, body: { registered: true, orderId: 'free-order', amountCents: 0,
+            environment: 'sandbox', registrationPath, ticketStatus: 'free' } }
+    ], new Map(), settings);
+    page.coupon.value = 'GalaFreeAdmission';
+    await page.apply.click();
+    page.name.value = 'QR Test';
+    page.email.value = 'qr@example.com';
+    page.donation.value = '0';
+    await page.form.submit({ preventDefault() {} });
+    assert.equal(page.redirect(), registrationPath);
+    for (const unsafe of ['https://other.example/tickets/' + 'b'.repeat(48), '//other.example', '/tickets/short']) {
+        const rejected = await setupPage([{ ok: true, body: { orderId: 'paid-order', amountCents: 11234,
+            environment: 'sandbox', registrationPath: unsafe, ticketStatus: 'paid' } }], new Map(), settings);
+        rejected.name.value = 'QR Test';
+        rejected.email.value = 'qr@example.com';
+        await rejected.form.submit({ preventDefault() {} });
+        assert.equal(rejected.redirect(), undefined);
+        assert.equal(rejected.booking.hidden, true);
+    }
+});
+
+test('changing ticket features requires review before creating or resuming checkout', async () => {
+    const settings = { ...pricing, environment: 'sandbox', couponEnabled: true };
+    const page = await setupPage([], new Map(), settings);
+    page.setTicketsEnabled(true);
+    await page.form.submit({ preventDefault() {} });
+    assert.equal(page.requests.length, 0);
+    assert.match(page.status.textContent, /registration has changed/);
+    assert.equal(page.button.disabled, true);
+    const storage = new Map([['checkout-test', JSON.stringify({ request: selection, config: settings })]]);
+    const reload = await setupPage([], storage, { ...settings, ticketsEnabled: true });
+    assert.equal(reload.requests.length, 0);
+    assert.equal(storage.size, 0);
+    assert.match(reload.status.textContent, /previous payment/);
 });

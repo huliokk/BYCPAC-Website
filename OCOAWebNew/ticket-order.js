@@ -58,7 +58,8 @@ async function createPaymentLink(config, input, pricing, squareFetch = fetch, de
         body: JSON.stringify({
             idempotency_key: input.idempotencyKey,
             order: buildOrder(config, input, pricing, details),
-            checkout_options: { allow_tipping: false, ask_for_shipping_address: false },
+            checkout_options: { allow_tipping: false, ask_for_shipping_address: false,
+                ...(details.redirectUrl ? { redirect_url: details.redirectUrl } : {}) },
             payment_note: `${sandbox ? 'Sandbox test: ' : ''}2027 Chinese New Year Gala: ${input.adults} adult, ${input.children} child, donation $${(input.donationCents / 100).toFixed(2)}`
         }),
         signal: AbortSignal.timeout(15000)

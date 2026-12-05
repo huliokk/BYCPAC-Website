@@ -1,0 +1,228 @@
+'use strict';
+
+const { createHmac, createHash, timingSafeEqual } = require('node:crypto');
+const { setTimeout: delay } = require('node:timers/promises');
+const QRCode = require('qrcode');
+const { livePricing, validSelection, amountCents, createPaymentLink, verifyOrder } = require('./ticket-order');
+const { couponCode, validContact, normalizeRegistration, registerWithCoupon } = require('./coupon-registration');
+const { couponError } = require('./coupon-store');
+
+const validToken = value => typeof value === 'string' && /^[0-9a-f]{48}$/.test(value);
+
+function validSignature(key, notificationUrl, body, signature) {
+    if (typeof signature !== 'string' || !/^[A-Za-z0-9+/]{43}=$/.test(signature)) return false;
+    const expected = createHmac('sha256', key).update(notificationUrl).update(body).digest();
+    const provided = Buffer.from(signature, 'base64');
+    return provided.length === expected.length && timingSafeEqual(provided, expected);
+}
+
+function staffCookie(config, password, now = Date.now()) {
+    if (typeof password !== 'string' || password.length > 256) return null;
+    const hash = value => createHash('sha256').update(value).digest();
+    if (!timingSafeEqual(hash(password), hash(config.staffPassword))) return null;
+    const expires = String(Math.floor(now / 1000) + 14400);
+    const signature = createHmac('sha256', config.staffPassword).update(`${config.publicOrigin}:${expires}`).digest('hex');
+    return `gala_staff=${expires}.${signature}; Path=/api; HttpOnly; SameSite=Strict; Max-Age=14400${config.publicOrigin.startsWith('https:') ? '; Secure' : ''}`;
+}
+
+function isStaff(config, cookie, now = Date.now()) {
+    if (typeof cookie !== 'string') return false;
+    const match = /(?:^|;\s*)gala_staff=(\d{10})\.([0-9a-f]{64})(?:;|$)/.exec(cookie);
+    if (!match || Number(match[1]) <= now / 1000 || Number(match[1]) > now / 1000 + 14400) return false;
+    const expected = createHmac('sha256', config.staffPassword).update(`${config.publicOrigin}:${match[1]}`).digest();
+    return timingSafeEqual(expected, Buffer.from(match[2], 'hex'));
+}
+
+class TicketService {
+    constructor(config, store, couponStore, squareFetch = fetch, emailFetch = fetch) {
+        this.config = config;
+        this.store = store;
+        this.couponStore = couponStore;
+        this.squareFetch = squareFetch;
+        this.emailFetch = emailFetch;
+        this.emailWorkerRunning = false;
+    }
+
+    async checkout(input) {
+        if (!validSelection(input, livePricing) || !validContact(input)) {
+            throw couponError('Enter your name, a valid email, 1–10 tickets, and a donation from $0 to $500.');
+        }
+        if (input.couponCode && input.couponCode !== couponCode) throw couponError('This coupon code is not valid.');
+        const normalized = normalizeRegistration(input);
+        const expected = input.couponCode ? input.donationCents : amountCents(input, livePricing);
+        let registration = await this.store.begin(normalized, expected);
+        const registrationPath = `/tickets/${registration.booking_token}`;
+        if (!registration.order_id || (registration.state === 'pending' && !registration.checkout_url)) {
+            const details = { redirectUrl: this.config.publicOrigin + registrationPath,
+                metadata: { ticket_registration_id: registration.id,
+                    registrant_name: normalized.registrantName, registrant_email: normalized.registrantEmail },
+                note: `Registrant: ${normalized.registrantName}; email: ${normalized.registrantEmail}` };
+            const result = normalized.couponCode
+                ? await registerWithCoupon(this.config, normalized, this.couponStore, this.squareFetch, details)
+                : await createPaymentLink(this.config, normalized, livePricing, this.squareFetch, details);
+            await this.store.attachOrder(registration.id, result);
+            if (result.registered === true) await this.store.confirm(registration.id, 'free');
+            registration = await this.store.byId(registration.id);
+        }
+        return { ...(registration.checkout_url ? { url: registration.checkout_url } : {}),
+            registered: registration.state === 'free', orderId: registration.order_id, amountCents: registration.expected_cents,
+            environment: this.config.environment, ticketStatus: registration.state, registrationPath };
+    }
+
+    async square(path) {
+        const origin = this.config.environment === 'sandbox' ? 'https://connect.squareupsandbox.com' : 'https://connect.squareup.com';
+        const response = await this.squareFetch(origin + path, {
+            headers: { Authorization: `Bearer ${this.config.accessToken}`, 'Square-Version': '2025-10-16' },
+            signal: AbortSignal.timeout(15000)
+        });
+        if (!response.ok) {
+            console.error(`Square ticket verification returned HTTP ${response.status}.`);
+            throw new Error('Square ticket verification failed.');
+        }
+        return response.json();
+    }
+
+    async verifyPayment(paymentId, refund = null) {
+        const { payment } = await this.square(`/v2/payments/${encodeURIComponent(paymentId)}`);
+        if (!payment || payment.id !== paymentId || typeof payment.order_id !== 'string') throw new Error('Invalid Square payment.');
+        const registration = await this.registrationForOrder(payment.order_id);
+        if (!registration) return;
+        if (payment.location_id !== this.config.locationId || !payment.amount_money ||
+            payment.amount_money.currency !== 'USD' || payment.amount_money.amount !== registration.expected_cents) {
+            throw new Error('Square payment does not match the registration.');
+        }
+        if (payment.refunded_money && (payment.refunded_money.currency !== 'USD' ||
+            !Number.isSafeInteger(payment.refunded_money.amount) || payment.refunded_money.amount < 0)) {
+            throw new Error('Invalid Square refund amount.');
+        }
+        if (refund || (payment.refunded_money && payment.refunded_money.amount > 0)) {
+            if (refund && (!refund.amount_money || refund.amount_money.currency !== 'USD' ||
+                !Number.isSafeInteger(refund.amount_money.amount) || refund.amount_money.amount <= 0 ||
+                refund.amount_money.amount > registration.expected_cents)) throw new Error('Invalid completed refund.');
+            await this.store.block(registration.id, 'refund_review');
+            return;
+        }
+        if (!['APPROVED', 'PENDING', 'COMPLETED', 'CANCELED', 'FAILED'].includes(payment.status)) {
+            throw new Error('Invalid Square payment status.');
+        }
+        if (payment.status !== 'COMPLETED') {
+            await this.store.paymentStatus(registration.id, payment.status);
+            return;
+        }
+        if ((payment.tip_money && payment.tip_money.amount !== 0) || !payment.total_money ||
+            payment.total_money.currency !== 'USD' || payment.total_money.amount !== registration.expected_cents) {
+            throw new Error('Unexpected Square payment total.');
+        }
+        const { order } = await this.square(`/v2/orders/${encodeURIComponent(payment.order_id)}`);
+        verifyOrder(order, this.config, registration.expected_cents, registration.order_id);
+        if (order.state !== 'COMPLETED' || order.reference_id !== registration.checkout_key ||
+            !order.metadata || order.metadata.ticket_registration_id !== registration.id) {
+            throw new Error('Square order is not completed for this registration.');
+        }
+        await this.store.confirm(registration.id, 'paid', payment.id);
+    }
+
+    async registrationForOrder(orderId, knownOrder) {
+        const attached = await this.store.byOrder(orderId);
+        if (attached) return attached;
+        const order = knownOrder || (await this.square(`/v2/orders/${encodeURIComponent(orderId)}`)).order;
+        if (!order || order.id !== orderId) throw new Error('Invalid Square order.');
+        if (typeof order.reference_id !== 'string' ||
+            !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(order.reference_id)) return null;
+        const registration = await this.store.byCheckoutKey(order.reference_id.toLowerCase());
+        if (!registration) return null;
+        verifyOrder(order, this.config, registration.expected_cents, orderId);
+        if (!order.metadata || order.metadata.ticket_registration_id !== registration.id) {
+            throw new Error('Square order does not belong to this new ticket registration.');
+        }
+        await this.store.attachOrder(registration.id, { orderId });
+        return { ...registration, order_id: orderId };
+    }
+
+    async event(event) {
+        if (!event || typeof event.type !== 'string') throw couponError('Invalid webhook event.');
+        if (!['payment.created', 'payment.updated', 'refund.created', 'refund.updated', 'order.updated'].includes(event.type)) return;
+        const id = event.data && event.data.id;
+        if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,192}$/.test(id)) throw couponError('Invalid webhook resource.');
+        if (event.type.startsWith('payment.')) return this.verifyPayment(id);
+        if (event.type.startsWith('refund.')) {
+            const { refund } = await this.square(`/v2/refunds/${encodeURIComponent(id)}`);
+            if (!refund || refund.id !== id || typeof refund.payment_id !== 'string') throw new Error('Invalid Square refund.');
+            if (refund.status === 'COMPLETED') await this.verifyPayment(refund.payment_id, refund);
+            return;
+        }
+        const { order } = await this.square(`/v2/orders/${encodeURIComponent(id)}`);
+        if (!order || order.id !== id) throw new Error('Invalid Square order.');
+        const registration = await this.registrationForOrder(id, order);
+        if (registration && order.location_id === this.config.locationId && order.state === 'CANCELED') {
+            await this.store.block(registration.id, 'cancelled');
+        }
+    }
+
+    qr(ticketToken) {
+        if (!validToken(ticketToken)) throw couponError('Invalid ticket identifier.');
+        return QRCode.toBuffer(`${this.config.publicOrigin}/ticket/${ticketToken}`,
+            { type: 'png', width: 320, margin: 4, errorCorrectionLevel: 'M' });
+    }
+
+    async emailPayload(registration) {
+        const tickets = await this.store.tickets(registration.id);
+        if (tickets.length !== registration.adults + registration.children) throw new Error('Ticket email has an incomplete ticket set.');
+        const attachments = [];
+        const lines = [`Hello ${registration.registrant_name},`, '',
+            '2027 Chinese New Year Gala - January 30, 2027, 2:00-4:00 PM',
+            'SANDBOX TEST ONLY. These tickets do not grant real admission.', '',
+            `Registration: ${this.config.publicOrigin}/tickets/${registration.booking_token}`,
+            `Square order: ${registration.order_id}`, ''];
+        for (const ticket of tickets) {
+            lines.push(`${ticket.kind} ticket ${ticket.ordinal}: ${this.config.publicOrigin}/ticket/${ticket.token}`);
+            attachments.push({ filename: `gala-${ticket.kind}-${ticket.ordinal}.png`,
+                content: (await this.qr(ticket.token)).toString('base64') });
+        }
+        lines.push('', 'Bring each ticket QR to staff for check-in. Keep ticket links private.');
+        return { from: this.config.emailFrom, to: [registration.registrant_email],
+            subject: 'SANDBOX TEST - 2027 Gala ticket QR codes', text: lines.join('\n'), attachments };
+    }
+
+    async deliverEmail(id) {
+        const registration = await this.store.byId(id);
+        if (!registration || !['free', 'paid'].includes(registration.state) ||
+            !['pending', 'failed', 'sending'].includes(registration.email_state)) return;
+        const payload = registration.email_payload || await this.emailPayload(registration);
+        const claimed = await this.store.claimEmail(id, payload);
+        if (!claimed) return;
+        let providerId;
+        let failure;
+        try {
+            const response = await this.emailFetch('https://api.resend.com/emails', {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${this.config.resendKey}`, 'Content-Type': 'application/json',
+                    'Idempotency-Key': claimed.email_key },
+                body: JSON.stringify(claimed.email_payload), signal: AbortSignal.timeout(15000)
+            });
+            if (!response.ok) throw new Error(`HTTP_${response.status}`);
+            const result = await response.json();
+            if (typeof result.id !== 'string' || !result.id) throw new Error('INVALID_EMAIL_RESPONSE');
+            providerId = result.id;
+        } catch (error) {
+            failure = /^HTTP_\d{3}$/.test(error.message) ? error.message : 'EMAIL_NOT_CONFIRMED';
+            console.error('Ticket email was not confirmed:', failure);
+        }
+        await this.store.finishEmail(id, providerId || null, failure || null, claimed.lease_token);
+    }
+
+    async deliverPendingEmails() {
+        if (this.emailWorkerRunning) return;
+        this.emailWorkerRunning = true;
+        try {
+            for (const id of await this.store.emailQueue()) {
+                await this.deliverEmail(id);
+                await delay(600);
+            }
+        } finally {
+            this.emailWorkerRunning = false;
+        }
+    }
+}
+
+module.exports = { TicketService, validToken, validSignature, staffCookie, isStaff };

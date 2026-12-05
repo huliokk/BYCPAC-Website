@@ -6,8 +6,11 @@ const path = require('node:path');
 const { livePricing, validSelection, createPaymentLink } = require('./ticket-order');
 const { CouponStore } = require('./coupon-store');
 const { couponCode, registerWithCoupon } = require('./coupon-registration');
+const { TicketStore } = require('./ticket-store');
+const { TicketService, validSignature, staffCookie, isStaff } = require('./ticket-service');
 
-const files = new Set(['index.html', 'script.js', 'style.css', 'apparel.html', 'apparel.js', 'ticket-checkout.js']);
+const files = new Set(['index.html', 'script.js', 'style.css', 'apparel.html', 'apparel.js', 'ticket-checkout.js',
+    'tickets.html', 'tickets.js', 'tickets.css']);
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
     '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png' };
 
@@ -27,16 +30,51 @@ function loadConfig(env) {
     }
     const port = Number(env.PORT || 4000);
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be between 1 and 65535.');
+    if (env.ENABLE_TICKETS && !['true', 'false'].includes(env.ENABLE_TICKETS)) throw new Error('ENABLE_TICKETS must be true or false.');
+    const ticketsEnabled = env.ENABLE_TICKETS === 'true';
+    if (ticketsEnabled) {
+        if (env.SQUARE_ENVIRONMENT !== 'sandbox') throw new Error('QR tickets are enabled only for sandbox development.');
+        if (!env.COUPON_DATABASE_URL || !env.SQUARE_WEBHOOK_SIGNATURE_KEY || !env.RESEND_API_KEY || !env.TICKET_EMAIL_FROM) {
+            throw new Error('QR tickets require the database, Square webhook signature key, Resend API key and sender email.');
+        }
+        if (!env.TICKET_STAFF_PASSWORD || env.TICKET_STAFF_PASSWORD.length < 16 || env.TICKET_STAFF_PASSWORD.length > 256) {
+            throw new Error('Set a private TICKET_STAFF_PASSWORD with 16–256 characters.');
+        }
+        if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(env.TICKET_EMAIL_FROM)) throw new Error('TICKET_EMAIL_FROM must be a sender email address.');
+    }
     return { environment: env.SQUARE_ENVIRONMENT, accessToken: env.SQUARE_ACCESS_TOKEN,
         locationId: env.SQUARE_LOCATION_ID, publicOrigin: url.origin, port,
         couponDatabaseUrl: env.COUPON_DATABASE_URL,
+        ticketsEnabled, webhookKey: env.SQUARE_WEBHOOK_SIGNATURE_KEY, staffPassword: env.TICKET_STAFF_PASSWORD,
+        resendKey: env.RESEND_API_KEY, emailFrom: env.TICKET_EMAIL_FROM,
         listenHost: local ? '127.0.0.1' : '0.0.0.0' };
 }
 
-function createServer(config, squareFetch = fetch, couponStore) {
+async function readBody(req, maxBytes) {
+    let size = 0;
+    const chunks = [];
+    for await (const chunk of req) {
+        size += chunk.length;
+        if (size > maxBytes) {
+            const error = new Error('Request is too large.');
+            error.status = 413;
+            throw error;
+        }
+        chunks.push(chunk);
+    }
+    return Buffer.concat(chunks);
+}
+
+function createServer(config, squareFetch = fetch, couponStore, ticketService) {
     let requestCount = 0;
     let windowStart = Date.now();
     let inFlight = 0;
+    let staffAttempts = 0;
+    let staffWindow = Date.now();
+    function wakeEmails() {
+        if (ticketService) ticketService.deliverPendingEmails().catch(error =>
+            console.error('Ticket email queue failed:', error.code || error.name));
+    }
     const server = http.createServer(async (req, res) => {
         res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -52,21 +90,65 @@ function createServer(config, squareFetch = fetch, couponStore) {
         } catch {
             return json(400, { error: 'Invalid request address.' });
         }
+        const ticketPage = /^\/(?:ticket|tickets)\/[0-9a-f]{48}$/.test(url.pathname);
+        const ticketApi = /^\/api\/tickets\/([0-9a-f]{48})(\/qr\.png)?$/.exec(url.pathname);
+        const bookingApi = /^\/api\/registrations\/([0-9a-f]{48})$/.exec(url.pathname);
+        const checkIn = /^\/api\/tickets\/([0-9a-f]{48})\/check-in$/.exec(url.pathname);
+        if (ticketPage || ticketApi || bookingApi) res.setHeader('Referrer-Policy', 'no-referrer');
         if (req.method === 'GET' && url.pathname === '/health') return json(200, { status: 'ok' });
         if (req.method === 'GET' && url.pathname === '/api/checkout-config') {
             return json(200, { ticketPricingVersion: 1, ...livePricing, environment: config.environment,
-                ...(couponStore ? { couponEnabled: true } : {}) });
+                ...(couponStore ? { couponEnabled: true } : {}), ...(ticketService ? { ticketsEnabled: true } : {}) });
         }
-        if (req.method === 'POST' && ['/api/payment-link', '/api/coupon-check'].includes(url.pathname)) {
+        if (req.method === 'GET' && (ticketApi || bookingApi || url.pathname === '/api/staff/session')) {
+            if (!ticketService) return json(503, { error: 'QR tickets are not enabled.' });
+            try {
+                if (url.pathname === '/api/staff/session') return json(200, { authenticated: isStaff(config, req.headers.cookie) });
+                const result = bookingApi ? await ticketService.store.booking(bookingApi[1]) : await ticketService.store.ticket(ticketApi[1]);
+                if (!result) return json(404, { error: 'Ticket or registration not found.' });
+                if (ticketApi && ticketApi[2]) {
+                    const png = await ticketService.qr(ticketApi[1]);
+                    res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
+                    return res.end(png);
+                }
+                const { id, ...publicResult } = result;
+                return json(200, { ...publicResult, environment: config.environment });
+            } catch (error) {
+                console.error('Unable to load tickets:', error.code || error.name);
+                return json(503, { error: 'Unable to load tickets. Please retry or contact the organizer.' });
+            }
+        }
+        if (req.method === 'POST' && url.pathname === '/api/square-webhook') {
+            if (!ticketService) return json(503, { error: 'QR tickets are not enabled.' });
+            if (inFlight >= 5) return json(429, { error: 'Webhook processing is busy. Retry later.' });
+            inFlight++;
+            try {
+                const body = await readBody(req, 65536);
+                if (!validSignature(config.webhookKey, `${config.publicOrigin}/api/square-webhook`, body,
+                    req.headers['x-square-hmacsha256-signature'])) return json(403, { error: 'Invalid Square signature.' });
+                await ticketService.event(JSON.parse(body.toString('utf8')));
+                json(200, { received: true });
+                wakeEmails();
+                return;
+            } catch (error) {
+                console.error('Square ticket webhook failed:', error.code || error.name);
+                return json(error.status || (error instanceof SyntaxError ? 400 : 502), { error: 'Unable to process Square notification.' });
+            } finally {
+                inFlight--;
+            }
+        }
+        const checkoutPost = ['/api/payment-link', '/api/coupon-check'].includes(url.pathname);
+        const staffPost = ['/api/staff/login', '/api/staff/logout'].includes(url.pathname);
+        if (req.method === 'POST' && (checkoutPost || staffPost || checkIn)) {
             if (req.headers.origin !== config.publicOrigin ||
                 !/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers['content-type'] || '')) {
                 return json(403, { error: 'Invalid request origin or content type.', rejected: true });
             }
-            if (Date.now() - windowStart >= 60000) {
+            if (checkoutPost && Date.now() - windowStart >= 60000) {
                 windowStart = Date.now();
                 requestCount = 0;
             }
-            if (++requestCount > 60 || inFlight >= 5) {
+            if (checkoutPost && (++requestCount > 60 || inFlight >= 5)) {
                 res.setHeader('Retry-After', '60');
                 return json(429, { error: 'Checkout is busy. Please wait a minute and retry.', rejected: false });
             }
@@ -75,17 +157,32 @@ function createServer(config, squareFetch = fetch, couponStore) {
             }
             let input;
             try {
-                let size = 0;
-                const chunks = [];
-                for await (const chunk of req) {
-                    size += chunk.length;
-                    if (size > 2048) return json(413, { error: 'Request is too large.', rejected: true });
-                    chunks.push(chunk);
-                }
-                input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+                input = JSON.parse((await readBody(req, 2048)).toString('utf8'));
             } catch (error) {
                 if (!(error instanceof SyntaxError)) console.error('Unable to read checkout request:', error.code || error.name);
-                return json(400, { error: 'Invalid checkout request.', rejected: true });
+                return json(error.status || 400, { error: 'Invalid checkout request.', rejected: true });
+            }
+            if (staffPost || checkIn) {
+                if (!ticketService) return json(503, { error: 'QR tickets are not enabled.' });
+                if (url.pathname === '/api/staff/login') {
+                    if (Date.now() - staffWindow >= 60000) { staffWindow = Date.now(); staffAttempts = 0; }
+                    if (++staffAttempts > 10) return json(429, { error: 'Too many staff login attempts. Wait a minute.' });
+                    const cookie = staffCookie(config, input && input.password);
+                    if (!cookie) return json(401, { error: 'Incorrect staff password.' });
+                    res.setHeader('Set-Cookie', cookie);
+                    return json(200, { authenticated: true });
+                }
+                if (url.pathname === '/api/staff/logout') {
+                    res.setHeader('Set-Cookie', `gala_staff=; Path=/api; HttpOnly; SameSite=Strict; Max-Age=0${config.publicOrigin.startsWith('https:') ? '; Secure' : ''}`);
+                    return json(200, { authenticated: false });
+                }
+                if (!isStaff(config, req.headers.cookie)) return json(401, { error: 'Staff sign-in is required for check-in.' });
+                try {
+                    return json(200, await ticketService.store.checkIn(checkIn[1]));
+                } catch (error) {
+                    console.error('Ticket check-in failed:', error.code || error.name);
+                    return json(error.status || 503, { error: error.status ? error.message : 'Unable to confirm check-in. Retry or contact the organizer.' });
+                }
             }
             if (url.pathname === '/api/coupon-check') {
                 if (!couponStore) return json(503, { error: 'Coupons are not available. Contact the organizer.', rejected: true });
@@ -105,9 +202,12 @@ function createServer(config, squareFetch = fetch, couponStore) {
             }
             inFlight++;
             try {
-                return json(200, input.couponCode !== undefined && input.couponCode !== ''
+                const result = ticketService ? await ticketService.checkout(input) : input.couponCode !== undefined && input.couponCode !== ''
                     ? await registerWithCoupon(config, input, couponStore, squareFetch)
-                    : await createPaymentLink(config, input, livePricing, squareFetch));
+                    : await createPaymentLink(config, input, livePricing, squareFetch);
+                json(200, result);
+                wakeEmails();
+                return;
             } catch (error) {
                 console.error('Checkout creation failed:', error.name);
                 if (error.rejected === true && error.status) {
@@ -120,7 +220,10 @@ function createServer(config, squareFetch = fetch, couponStore) {
             }
         }
         if (req.method === 'GET' || req.method === 'HEAD') {
-            const name = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
+            const name = ticketPage ? 'tickets.html' : url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
+            if (ticketPage) {
+                res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+            }
             if (!files.has(name) && !/^assets\/[a-zA-Z0-9_-]+\.(jpg|jpeg|png)$/i.test(name)) {
                 return json(404, { error: 'Not found.' });
             }
@@ -137,6 +240,11 @@ function createServer(config, squareFetch = fetch, couponStore) {
     });
     server.requestTimeout = 30000;
     server.headersTimeout = 15000;
+    if (ticketService) {
+        const emailTimer = setInterval(wakeEmails, 60000);
+        emailTimer.unref();
+        server.on('close', () => clearInterval(emailTimer));
+    }
     return server;
 }
 
@@ -159,7 +267,13 @@ async function start() {
             process.exit(1);
         }
     }
-    const server = createServer(config, fetch, couponStore);
+    let ticketService;
+    if (config.ticketsEnabled) {
+        const store = new TicketStore(couponStore.pool, `${config.environment}:${config.locationId}:2027-gala`);
+        await store.initialize();
+        ticketService = new TicketService(config, store, couponStore);
+    }
+    const server = createServer(config, fetch, couponStore, ticketService);
     server.on('error', error => {
         console.error('Checkout server could not start:', error.code);
         process.exit(1);

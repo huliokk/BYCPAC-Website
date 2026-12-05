@@ -1,0 +1,327 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { createHmac } = require('node:crypto');
+const { PNG } = require('pngjs');
+const jsQR = require('jsqr');
+const { TicketService, validSignature, staffCookie, isStaff } = require('./ticket-service');
+const { createServer, loadConfig } = require('./checkout-server');
+const { couponError } = require('./coupon-store');
+
+const key = '8e2c47c4-a188-4e70-958c-fb7dd9426528';
+const token = 'a'.repeat(48);
+const config = { environment: 'sandbox', locationId: 'location', accessToken: 'test-square-token',
+    publicOrigin: 'https://tickets.example', webhookKey: 'test-webhook-key',
+    staffPassword: 'test-staff-password-only', resendKey: 'test-resend-key', emailFrom: 'tickets@example.com' };
+const input = { adults: 2, children: 1, donationCents: 1234, idempotencyKey: key,
+    registrantName: 'QR Test', registrantEmail: 'qr@example.com' };
+const json = body => new Response(JSON.stringify(body));
+const payment = () => ({ id: 'payment-1', order_id: 'order-1', location_id: 'location', status: 'COMPLETED',
+    amount_money: { amount: 8034, currency: 'USD' }, total_money: { amount: 8034, currency: 'USD' } });
+const order = () => ({ id: 'order-1', location_id: 'location', state: 'COMPLETED', reference_id: key,
+    total_money: { amount: 8034, currency: 'USD' }, metadata: { ticket_registration_id: 'registration-1' } });
+const event = (type, id) => ({ type, data: { type: type.split('.')[0], id, object: {} } });
+
+function fixture() {
+    const registration = { id: 'registration-1', checkout_key: key, booking_token: token, ...input,
+        registrant_name: input.registrantName, registrant_email: input.registrantEmail,
+        expected_cents: 8034, state: 'pending', order_id: null, checkout_url: null, email_state: 'none',
+        email_key: key };
+    const confirmations = [];
+    const tickets = [1, 2, 3].map((ordinal, index) => ({ ordinal, kind: ordinal <= 2 ? 'adult' : 'child',
+        token: String(index + 1).repeat(48) }));
+    const store = {
+        begin: async (normalized, expected) => {
+            assert.equal(normalized.idempotencyKey, key);
+            Object.assign(registration, { expected_cents: expected, registrant_name: normalized.registrantName,
+                registrant_email: normalized.registrantEmail });
+            return registration;
+        },
+        byId: async () => registration,
+        byOrder: async id => id === registration.order_id ? registration : null,
+        byCheckoutKey: async id => id === key ? registration : null,
+        attachOrder: async (id, result) => {
+            assert.equal(id, registration.id);
+            if (registration.order_id && registration.order_id !== result.orderId) throw new Error('Order changed.');
+            registration.order_id = result.orderId;
+            if (result.url) registration.checkout_url = result.url;
+        },
+        confirm: async (id, state, paymentId) => {
+            if (['refund_review', 'cancelled'].includes(registration.state)) return;
+            confirmations.push([id, state, paymentId]);
+            registration.state = state;
+            registration.email_state = 'pending';
+        },
+        paymentStatus: async (id, status) => { registration.payment_status = status; },
+        block: async (id, state) => { registration.state = state; },
+        tickets: async () => tickets,
+        claimEmail: async (id, payload) => {
+            if (registration.email_lease) return null;
+            registration.email_payload ||= payload;
+            registration.email_lease = 'lease-test';
+            registration.email_state = 'sending';
+            return { email_payload: registration.email_payload, email_key: registration.email_key, lease_token: 'lease-test' };
+        },
+        finishEmail: async (id, providerId, errorCode, lease) => {
+            assert.equal(lease, registration.email_lease);
+            registration.email_state = errorCode ? 'failed' : 'accepted';
+            registration.email_id = providerId;
+        }
+    };
+    return { store, registration, confirmations, tickets };
+}
+
+function decoded(png) {
+    const image = PNG.sync.read(png);
+    assert.equal(image.width, 320);
+    assert.equal(image.height, 320);
+    const qr = jsQR(new Uint8ClampedArray(image.data), image.width, image.height);
+    assert.ok(qr, 'The generated PNG must be independently readable as a QR code.');
+    return qr.data;
+}
+
+test('checkout persists contact and redirect, but creating a paid link never confirms tickets', async () => {
+    const { store, registration, confirmations } = fixture();
+    let calls = 0;
+    const service = new TicketService(config, store, null, async (url, options) => {
+        calls++;
+        const body = JSON.parse(options.body);
+        assert.equal(body.order.reference_id, key);
+        assert.equal(body.order.metadata.registrant_name, 'QR Test');
+        assert.equal(body.order.metadata.ticket_registration_id, registration.id);
+        assert.equal(body.checkout_options.redirect_url, `${config.publicOrigin}/tickets/${token}`);
+        assert.deepEqual(body.order.line_items.map(item => [item.quantity, item.base_price_money.amount]),
+            [['2', 2600], ['1', 1600], ['1', 1234]]);
+        return json({ payment_link: { order_id: 'order-1', url: 'https://sandbox.square.link/u/test' },
+            related_resources: { orders: [order()] } });
+    });
+    await assert.rejects(service.checkout({ ...input, registrantEmail: '' }), /valid email/);
+    assert.equal(calls, 0);
+    const result = await service.checkout({ ...input, idempotencyKey: key.toUpperCase(), registrantName: ' QR Test ' });
+    assert.equal(result.ticketStatus, 'pending');
+    assert.equal(result.registrationPath, `/tickets/${token}`);
+    assert.equal(registration.registrant_name, 'QR Test');
+    assert.equal(confirmations.length, 0);
+    assert.deepEqual(await service.checkout(input), result);
+    assert.equal(calls, 1);
+});
+
+test('a verified zero-total coupon order confirms free tickets and retry reuses its registration', async () => {
+    const { store, registration, confirmations } = fixture();
+    let saved;
+    const couponStore = { reserve: async () => saved || null, save: async (campaign, id, result) => { saved = result; } };
+    let calls = 0;
+    const service = new TicketService(config, store, couponStore, async (url, options) => {
+        calls++;
+        const body = JSON.parse(options.body);
+        if (url.endsWith('/pay')) assert.deepEqual(body.payment_ids, []);
+        else assert.deepEqual(body.order.line_items.map(item => item.base_price_money.amount), [0, 0]);
+        return json({ order: { ...order(), total_money: { amount: 0, currency: 'USD' } } });
+    });
+    const free = { ...input, donationCents: 0, couponCode: 'GalaFreeAdmission' };
+    const result = await service.checkout(free);
+    assert.equal(result.registered, true);
+    assert.equal(result.ticketStatus, 'free');
+    assert.equal(result.amountCents, 0);
+    assert.equal(registration.email_state, 'pending');
+    assert.equal(confirmations.length, 1);
+    assert.deepEqual(await service.checkout(free), result);
+    assert.equal(calls, 2);
+});
+
+test('payment events re-fetch Square data and issue only for an exact completed payment and order', async () => {
+    for (const mutate of [
+        p => { p.status = 'PENDING'; }, p => { p.status = 'FAILED'; },
+        p => { p.location_id = 'other'; }, p => { p.amount_money.amount--; },
+        p => { p.amount_money.currency = 'CAD'; }, p => { p.total_money.amount++; },
+        p => { p.tip_money = { amount: 1, currency: 'USD' }; }
+    ]) {
+        const { store, registration, confirmations } = fixture();
+        registration.order_id = 'order-1';
+        const p = payment();
+        mutate(p);
+        const service = new TicketService(config, store, null, async () => json({ payment: p }));
+        if (['PENDING', 'FAILED'].includes(p.status)) await service.event(event('payment.updated', p.id));
+        else await assert.rejects(service.event(event('payment.updated', p.id)));
+        assert.equal(confirmations.length, 0);
+        assert.equal(registration.state, 'pending');
+    }
+    for (const mutate of [o => { o.state = 'OPEN'; }, o => { o.reference_id = 'other'; }, o => { delete o.metadata; }]) {
+        const { store, registration, confirmations } = fixture();
+        registration.order_id = 'order-1';
+        const o = order();
+        mutate(o);
+        const service = new TicketService(config, store, null, async url =>
+            json(url.includes('/payments/') ? { payment: payment() } : { order: o }));
+        await assert.rejects(service.verifyPayment('payment-1'));
+        assert.equal(confirmations.length, 0);
+    }
+    const { store, registration, confirmations } = fixture();
+    const service = new TicketService(config, store, null, async (url, options) => {
+        assert.equal(options.headers.Authorization, 'Bearer test-square-token');
+        return json(url.includes('/payments/') ? { payment: payment() } : { order: order() });
+    });
+    // A payment notification can arrive before the checkout request saves its Square order ID.
+    await service.event(event('payment.created', 'payment-1'));
+    assert.equal(registration.order_id, 'order-1');
+    assert.deepEqual(confirmations, [[registration.id, 'paid', 'payment-1']]);
+});
+
+test('completed partial refunds and out-of-order payment events cannot restore admission', async () => {
+    const { store, registration, confirmations } = fixture();
+    registration.order_id = 'order-1';
+    const refund = { id: 'refund-1', payment_id: 'payment-1', status: 'COMPLETED',
+        amount_money: { amount: 1, currency: 'USD' } };
+    const service = new TicketService(config, store, null, async url => json(url.includes('/refunds/')
+        ? { refund } : url.includes('/payments/') ? { payment: payment() } : { order: order() }));
+    await service.event(event('refund.updated', refund.id));
+    assert.equal(registration.state, 'refund_review');
+    await service.event(event('payment.updated', 'payment-1'));
+    assert.equal(registration.state, 'refund_review');
+    assert.equal(confirmations.length, 0);
+    registration.state = 'pending';
+    refund.status = 'PENDING';
+    await service.event(event('refund.created', refund.id));
+    assert.equal(registration.state, 'pending');
+    const refundedPayment = { ...payment(), refunded_money: { amount: 1, currency: 'USD' } };
+    service.squareFetch = async () => json({ payment: refundedPayment });
+    await service.verifyPayment('payment-1');
+    assert.equal(registration.state, 'refund_review');
+});
+
+test('unknown orders never issue tickets, and cancelled orders block matching registrations', async () => {
+    const { store, registration, confirmations } = fixture();
+    const service = new TicketService(config, store, null, async url => json(url.includes('/payments/')
+        ? { payment: payment() } : { order: { ...order(), reference_id: 'unrelated' } }));
+    await service.event(event('payment.updated', 'payment-1'));
+    assert.equal(confirmations.length, 0);
+    assert.equal(registration.order_id, null);
+    service.squareFetch = async () => json({ order: { ...order(), metadata: {} } });
+    await assert.rejects(service.registrationForOrder('order-1'), /new ticket registration/);
+    assert.equal(registration.order_id, null);
+    service.squareFetch = async () => json({ order: { ...order(), state: 'CANCELED' } });
+    await service.event(event('order.updated', 'order-1'));
+    assert.equal(registration.state, 'cancelled');
+    await assert.rejects(service.event({ type: 'payment.updated', data: { id: '../bad' } }), /Invalid webhook/);
+});
+
+test('QR PNGs independently decode to the precise per-ticket URL', async () => {
+    const service = new TicketService(config, {}, null);
+    assert.equal(decoded(await service.qr(token)), `${config.publicOrigin}/ticket/${token}`);
+    assert.throws(() => service.qr('../bad'), /Invalid ticket/);
+});
+
+test('ticket email preserves payload and provider idempotency across failures and stops after acceptance', async () => {
+    const { store, registration, tickets } = fixture();
+    Object.assign(registration, { state: 'free', order_id: 'order-1', email_state: 'pending' });
+    const requests = [];
+    const service = new TicketService(config, store, null, undefined, async (url, options) => {
+        assert.equal(url, 'https://api.resend.com/emails');
+        requests.push(options);
+        return requests.length === 1 ? new Response('{}', { status: 503 }) : json({ id: 'email-accepted' });
+    });
+    await service.deliverEmail(registration.id);
+    assert.equal(registration.email_state, 'failed');
+    registration.email_lease = null;
+    service.config = { ...config, emailFrom: 'changed@example.com' };
+    await service.deliverEmail(registration.id);
+    await service.deliverEmail(registration.id);
+    assert.equal(requests.length, 2);
+    assert.equal(requests[0].headers['Idempotency-Key'], requests[1].headers['Idempotency-Key']);
+    assert.equal(requests[0].body, requests[1].body);
+    assert.equal(registration.email_state, 'accepted');
+    const payload = JSON.parse(requests[0].body);
+    assert.deepEqual(payload.to, [input.registrantEmail]);
+    assert.equal(payload.attachments.length, 3);
+    for (let index = 0; index < tickets.length; index++) {
+        assert.equal(decoded(Buffer.from(payload.attachments[index].content, 'base64')),
+            `${config.publicOrigin}/ticket/${tickets[index].token}`);
+    }
+});
+
+test('webhook signatures cover the exact raw body and URL; staff cookies expire and reject tampering', () => {
+    const url = config.publicOrigin + '/api/square-webhook';
+    const body = Buffer.from('{ "type": "payment.updated" }\n');
+    const signature = createHmac('sha256', config.webhookKey).update(url).update(body).digest('base64');
+    assert.equal(validSignature(config.webhookKey, url, body, signature), true);
+    assert.equal(validSignature(config.webhookKey, url + '/', body, signature), false);
+    assert.equal(validSignature(config.webhookKey, url, Buffer.from(body.toString().trim()), signature), false);
+    assert.equal(validSignature(config.webhookKey, url, body, 'invalid'), false);
+    const now = Date.now();
+    assert.equal(staffCookie(config, 'wrong password', now), null);
+    const cookie = staffCookie(config, config.staffPassword, now);
+    assert.ok(cookie.includes('HttpOnly; SameSite=Strict'));
+    assert.ok(cookie.includes('; Secure'));
+    assert.equal(isStaff(config, cookie, now), true);
+    assert.equal(isStaff(config, cookie, now + 14400001), false);
+    assert.equal(isStaff(config, cookie.replace(/gala_staff=(\d)/, 'gala_staff=9'), now), false);
+    assert.equal(isStaff({ ...config, publicOrigin: 'https://other.example' }, cookie, now), false);
+});
+
+test('ticket configuration is opt-in and cannot enable this development feature in production', () => {
+    const env = { SQUARE_ENVIRONMENT: 'sandbox', SQUARE_ACCESS_TOKEN: 'test-token', SQUARE_LOCATION_ID: 'location',
+        PUBLIC_BASE_URL: config.publicOrigin, COUPON_DATABASE_URL: 'test-database', ENABLE_TICKETS: 'true',
+        SQUARE_WEBHOOK_SIGNATURE_KEY: config.webhookKey, TICKET_STAFF_PASSWORD: config.staffPassword,
+        RESEND_API_KEY: config.resendKey, TICKET_EMAIL_FROM: config.emailFrom };
+    assert.equal(loadConfig(env).ticketsEnabled, true);
+    assert.throws(() => loadConfig({ ...env, SQUARE_ENVIRONMENT: 'production' }), /only for sandbox/);
+    for (const missing of ['COUPON_DATABASE_URL', 'SQUARE_WEBHOOK_SIGNATURE_KEY', 'RESEND_API_KEY', 'TICKET_EMAIL_FROM']) {
+        assert.throws(() => loadConfig({ ...env, [missing]: '' }), /require/);
+    }
+    assert.throws(() => loadConfig({ ...env, TICKET_STAFF_PASSWORD: 'short' }), /private/);
+    assert.equal(loadConfig({ ...env, ENABLE_TICKETS: 'false', RESEND_API_KEY: '' }).ticketsEnabled, false);
+});
+
+test('ticket APIs validate signatures, staff auth and origin without admitting visitors on GET', async () => {
+    let admitted = 0;
+    let notifications = 0;
+    const service = {
+        store: {
+            ticket: async () => ({ kind: 'adult', ordinal: 1, state: 'paid', checked_in_at: null }),
+            booking: async () => ({ id: 'private-db-id', state: 'pending', tickets: [] }),
+            checkIn: async () => {
+                if (admitted) throw couponError('Ticket has already been checked in.', 409);
+                admitted++;
+                return { checkedInAt: new Date() };
+            }
+        },
+        qr: async () => Buffer.from('test-png'),
+        event: async body => { assert.equal(body.type, 'payment.updated'); notifications++; },
+        deliverPendingEmails: async () => {}
+    };
+    const server = createServer(config, undefined, {}, service);
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const post = (path, body = {}, headers = {}) => fetch(base + path, { method: 'POST',
+        headers: { Origin: config.publicOrigin, 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
+    try {
+        const response = await fetch(`${base}/ticket/${token}`);
+        assert.equal(response.status, 200);
+        assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+        assert.ok(response.headers.get('content-security-policy').includes("script-src 'self'"));
+        assert.equal((await fetch(`${base}/api/tickets/${token}`)).status, 200);
+        assert.equal(admitted, 0);
+        assert.equal((await (await fetch(`${base}/api/registrations/${token}`)).json()).id, undefined);
+        assert.equal((await post(`/api/tickets/${token}/check-in`)).status, 401);
+        assert.equal((await post('/api/staff/login', { password: 'wrong' })).status, 401);
+        const login = await post('/api/staff/login', { password: config.staffPassword });
+        assert.equal(login.status, 200);
+        const cookie = login.headers.get('set-cookie').split(';')[0];
+        assert.equal((await post(`/api/tickets/${token}/check-in`, {}, { Cookie: cookie, Origin: 'https://other.example' })).status, 403);
+        assert.equal(admitted, 0);
+        assert.equal((await post(`/api/tickets/${token}/check-in`, {}, { Cookie: cookie })).status, 200);
+        assert.equal((await post(`/api/tickets/${token}/check-in`, {}, { Cookie: cookie })).status, 409);
+        const body = JSON.stringify(event('payment.updated', 'payment-1'));
+        const signature = createHmac('sha256', config.webhookKey).update(config.publicOrigin + '/api/square-webhook')
+            .update(body).digest('base64');
+        const webhook = await fetch(base + '/api/square-webhook', { method: 'POST', body,
+            headers: { 'x-square-hmacsha256-signature': signature } });
+        assert.equal(webhook.status, 200);
+        assert.equal((await post('/api/square-webhook', {}, { 'x-square-hmacsha256-signature': signature })).status, 403);
+        assert.equal(notifications, 1);
+        for (const name of ['ticket-store.js', 'ticket-service.js']) assert.equal((await fetch(base + '/' + name)).status, 404);
+    } finally {
+        await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    }
+});

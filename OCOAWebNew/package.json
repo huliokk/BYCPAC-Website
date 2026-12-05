@@ -6,12 +6,17 @@
   },
   "scripts": {
     "start": "node checkout-server.js",
-    "test:coupon-db": "node --test coupon-store.integration.test.js",
-    "test": "node --test sandbox-server.test.js sandbox-ticket.test.js sandbox-hosted.test.js checkout-server.test.js coupon-registration.test.js gmail-oauth.test.js"
+    "test:coupon-db": "node --test --test-concurrency=1 coupon-store.integration.test.js ticket-store.integration.test.js",
+    "test": "node --test sandbox-server.test.js sandbox-ticket.test.js sandbox-hosted.test.js checkout-server.test.js coupon-registration.test.js ticket-service.test.js gmail-oauth.test.js"
   },
   "dependencies": {
     "google-auth-library": "^10.9.1",
     "nodemailer": "^10.6.1",
-    "pg": "^8.16.3"
+    "pg": "^8.16.3",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "jsqr": "^1.4.0",
+    "pngjs": "^7.0.0"
   }
 }

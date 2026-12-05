@@ -2,7 +2,7 @@
 
 ## Production deployment (Render)
 
-The deployable server is `checkout-server.js` (`npm start`), not `sandbox-server.js`. The public registration form uses $26/adult and $16/child, 1-10 tickets per order, and an optional donation of $0-$500. No extra charges are added. Buyer contact information, paid orders, and receipts remain in Square; this website does not issue separate tickets or save an attendee database. A created checkout link is not proof of payment. Use completed payments in Square to confirm admission.
+The deployable server is `checkout-server.js` (`npm start`), not `sandbox-server.js`. The public registration form uses $26/adult and $16/child, 1-10 tickets per order, and an optional donation of $0-$500. No extra charges are added. With QR tickets disabled (the production default), buyer contact information, paid orders, and receipts remain in Square; the website does not issue separate tickets or save an attendee database. A created checkout link is not proof of payment. Use completed payments in Square to confirm admission. The optional QR-ticket development feature below is sandbox-only.
 
 Host the entire `OCOAWebNew` website and backend together on one Render Web Service. GitHub Pages alone cannot run this checkout.
 
@@ -29,7 +29,7 @@ Checkout requests are limited to 60 per minute and 5 concurrent Square calls per
 
 The deployable form supports the case-sensitive coupon `GalaFreeAdmission` when `COUPON_DATABASE_URL` is configured. It makes all selected adult and child tickets free, with **20 complimentary tickets total**, not 20 registrations. The existing 1-10 tickets per registration limit still applies. Donations are not discounted. Do not publish the code in public promotional text unless unrestricted access is intended.
 
-Coupon users enter their name and email. Square stores these in the order metadata (`registrant_name`, `registrant_email`) and ticket line-item notes. A donation uses Square checkout and is not a confirmed paid registration until payment completes. Without a donation, the server creates a $0 Square order and completes it using `PayOrder` with no payment IDs; the page displays the Square order number. There is no charge, separate issued ticket, or guaranteed email receipt for a free order.
+Coupon users enter their name and email. Square stores these in the order metadata (`registrant_name`, `registrant_email`) and ticket line-item notes. A donation uses Square checkout and is not a confirmed paid registration until payment completes. Without a donation, the server creates a $0 Square order and completes it using `PayOrder` with no payment IDs; the page displays the Square order number. There is no charge or guaranteed Square email receipt for a free order. Separate QR tickets and ticket emails are available only when the sandbox ticket feature below is enabled.
 
 PostgreSQL stores the reserved ticket count, checkout keys, selection fingerprints, and Square results, not the registrant's name or email directly. A transaction locks the campaign counter before allocating tickets. Sandbox and production use separate campaigns. Retries with the same key and selection reuse the allocation and Square idempotency keys, including across deployments.
 
@@ -46,9 +46,39 @@ Keep the existing production service unchanged. Create a separate **Free** Rende
 - `PUBLIC_BASE_URL`: the new development service's exact HTTPS origin.
 - `COUPON_DATABASE_URL`: the database's internal connection URL, entered privately in the development service only. Never paste it into source files or chat.
 
-The start command runs a real PostgreSQL integration test with two independent pools, concurrent allocations reaching exactly 20 tickets, retries, and reconnection persistence. It removes only its own randomly named test campaign and does not consume the sandbox coupon allowance. Startup fails explicitly if the integration test or configured database is unavailable. Normal paid checkout remains available without coupon setup when `COUPON_DATABASE_URL` is absent.
+The start command runs real PostgreSQL integration tests with two independent pools: concurrent allocations reaching exactly 20 tickets, ticket issuance and reconnection persistence, duplicate check-in rejection, and email outbox leases/retries. Tests create the ticket tables but do not enable QR registration or import older orders. They remove only their own randomly named test campaigns and do not consume the sandbox coupon allowance. Startup fails explicitly if an integration test or configured database is unavailable. Normal paid checkout remains available without coupon setup when `COUPON_DATABASE_URL` is absent.
 
 Render Free Postgres [expires after 30 days and has no backups](https://render.com/docs/free#free-postgres). Use it for development only. Before enabling the production coupon, choose durable storage and migrate any existing production campaign and reservations intact. Changing the Square location or replacing the database also changes/reset its campaign; do not do this while registrations or outstanding coupon checkouts exist. Never copy live Square credentials into the sandbox service.
+
+### QR tickets, registration records and email (sandbox development only)
+
+This feature is opt-in and refuses to start in production. Leave the production service and its branch unchanged. Only **new registrations** receive QR tickets; older coupon orders are not imported.
+
+1. Keep the sandbox Square credentials, canonical `PUBLIC_BASE_URL`, and existing `COUPON_DATABASE_URL`. Ticket records use the **same database and connection pool** as the coupon reservations.
+2. In the Square Developer Console, select the sandbox application and create a webhook subscription for:
+   - `payment.created`, `payment.updated`
+   - `refund.created`, `refund.updated`
+   - `order.updated`
+   - Notification URL: `https://ocoa-coupon-development.onrender.com/api/square-webhook`, or the equivalent exact canonical origin for your development service. No trailing slash. Use API version `2025-10-16`. OAuth integrations additionally need `PAYMENTS_READ` for payment/refund verification.
+3. Save the subscription's signature key privately as `SQUARE_WEBHOOK_SIGNATURE_KEY` in the **development** Render service. Verification signs the exact notification URL plus raw request body. Do not paste the key into chat or source files.
+4. Set up [Resend](https://resend.com/docs/dashboard/domains/introduction). For attendee emails, verify a sender domain you control. The initial `onboarding@resend.dev` sender is restricted to eligible account-owner recipients and is suitable only for a private test. Enter `RESEND_API_KEY` and `TICKET_EMAIL_FROM` privately in Render; the sender setting is a plain email address, not a friendly-name format. The service uses Resend's HTTPS API, not SMTP.
+5. Set a private, strong shared `TICKET_STAFF_PASSWORD` (16-256 characters). Give it only to admission staff, never to ticket buyers. Set `ENABLE_TICKETS=true` only after all settings are ready, then redeploy. Missing settings fail startup explicitly. Setting the flag to `false` restores the previous checkout behavior.
+6. Refresh older registration tabs after deployment. A changed ticket feature requires review and a new registration key; check Square for any previous payment before registering again.
+7. Verify a new free registration, then a paid **sandbox** registration. Confirm that each selected adult/child receives one unique downloadable QR, that the email reaches an eligible private test inbox, and that staff cannot admit the same ticket twice. Do not use real payment cards. Also test a completed partial refund: all tickets for that registration must become blocked.
+
+`gala_ticket_registrations` saves the name/email, adult/child counts, donation, coupon, checkout key/fingerprint, Square order/payment IDs and status, private booking token, and durable email outbox. `gala_admission_tickets` stores each ticket's type, ordinal, unique private QR token and check-in timestamp. Registration APIs expose quantities, order/status and ticket links, **not attendee names or emails**. Tokens are bearer links: keep them private and out of logs, analytics and public posts.
+
+Paid checkout first creates a pending registration. Neither creating a payment link nor visiting its return page issues tickets. A signed Square notification triggers authenticated payment/order retrieval; exact USD amount, location, order reference, `ticket_registration_id` metadata and completed status must match before tickets are issued. The metadata identifies the new database registration and prevents older paid orders from being imported. A confirmed $0 coupon order can issue tickets immediately. Repeated checkout requests and webhook deliveries do not duplicate tickets. Notifications arriving before order attachment can recover the registration using its verified Square order reference and metadata.
+
+The booking page `/tickets/{private-token}` shows payment/email state, each individual QR and a download link. Its paid Square checkout returns to that page. Each QR encodes `/ticket/{private-token}`, a public validity page. **A GET/scan never checks anyone in.** Staff enter the shared password on that page, then explicitly select **Mark this ticket admitted**. A database transaction prevents duplicate admission, including simultaneous scans. Staff sessions expire after four hours; the cookie is HttpOnly, SameSite Strict and Secure on HTTPS. Staff POSTs require the canonical same origin, and login is limited to 10 attempts/minute per server process.
+
+Any completed refund, including a partial refund, blocks all tickets for that order pending organizer review. Cancelled orders are also blocked. Late completed-payment notifications cannot reactivate blocked tickets. There is no automatic unblock or historical backfill.
+
+Emails contain the booking link and a PNG QR attachment for every ticket. They are labelled **sandbox test only**, not real admission. The persistent outbox keeps one exact payload and Resend idempotency key across retries. Delivery is leased for two minutes; failed attempts retry after at least one minute. Automatic retries stop after 20 hours from the first attempt, before Resend's 24-hour deduplication window expires, and move to `review`. Review Resend's logs before any manual resend; do not blindly reset outbox keys or states. An `accepted` state means the provider accepted the message, **not that inbox delivery is proven**. Buyers can download QRs even if email is unavailable.
+
+Render Free services sleep, so queued email work resumes only while the service is awake; this is not an always-on delivery guarantee. Render Free PostgreSQL expires after 30 days and has no backups. Do not use these test tickets or this database for the live gala. Choose durable storage, migrate records intact, and review admission/delivery operations before any future production rollout. Set an attendee-data retention policy and restrict database access.
+
+Run local unit/UI tests with `npm test` (install development dependencies for independent QR decoding). Run real database checks with the existing `test:coupon-db` script and a privately configured sandbox `COUPON_TEST_DATABASE_URL`. Database checks deliberately skip when that test URL is absent; do not mistake skipped checks for real database verification.
 
 ### Local test of the deployable server
 

@@ -19,6 +19,8 @@ window.initializeTicketCheckout = function (options) {
     const registrantName = element('RegistrantName');
     const registrantEmail = element('RegistrantEmail');
     const confirmation = element('Confirmation');
+    const booking = element('Booking');
+    const recordHelp = element('RecordHelp');
     let appliedCode = '';
     let completed = false;
     let config;
@@ -37,7 +39,8 @@ window.initializeTicketCheckout = function (options) {
         const donationCents = Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
         if (!Number.isSafeInteger(donationCents) || donationCents > 50000) return null;
         return { adults: adultCount, children: childCount, donationCents,
-            ...(appliedCode ? { couponCode: appliedCode, registrantName: registrantName.value.trim(),
+            ...(appliedCode ? { couponCode: appliedCode } : {}),
+            ...(appliedCode || (config && config.ticketsEnabled) ? { registrantName: registrantName.value.trim(),
                 registrantEmail: registrantEmail.value.trim() } : {}) };
     }
 
@@ -46,7 +49,7 @@ window.initializeTicketCheckout = function (options) {
     }
 
     function contactValid(current) {
-        return !current.couponCode || (current.registrantName.length >= 1 && current.registrantName.length <= 100 &&
+        return !(current.couponCode || (config && config.ticketsEnabled)) || (current.registrantName.length >= 1 && current.registrantName.length <= 100 &&
             !/[\x00-\x1f\x7f]/.test(current.registrantName) && current.registrantEmail.length <= 254 &&
             /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(current.registrantEmail));
     }
@@ -61,9 +64,11 @@ window.initializeTicketCheckout = function (options) {
         button.disabled = !config || !current || !contactValid(current) || inFlight || completed;
         if (coupon) {
             couponFields.hidden = !config || config.couponEnabled !== true;
-            registrantFields.hidden = !appliedCode;
-            registrantName.required = Boolean(appliedCode);
-            registrantEmail.required = Boolean(appliedCode);
+            const contactRequired = Boolean(appliedCode || (config && config.ticketsEnabled));
+            registrantFields.hidden = !contactRequired;
+            registrantName.required = contactRequired;
+            registrantEmail.required = contactRequired;
+            if (recordHelp) recordHelp.hidden = !config || !config.ticketsEnabled;
             applyCoupon.disabled = inFlight || Boolean(pending) || !coupon.value.trim();
             button.innerHTML = appliedCode && current && current.donationCents === 0
                 ? '<span class="lang-en">Confirm free registration</span><span class="lang-zh">确认免费登记</span>'
@@ -103,6 +108,7 @@ window.initializeTicketCheckout = function (options) {
         pending = undefined;
         completed = false;
         if (confirmation) confirmation.hidden = true;
+        if (booking) booking.hidden = true;
         config = settings;
         lock(false);
         status.textContent = settings.environment === 'production'
@@ -153,6 +159,7 @@ window.initializeTicketCheckout = function (options) {
             pending = undefined;
             completed = false;
             if (confirmation) confirmation.hidden = true;
+            if (booking) booking.hidden = true;
             lock(false);
             status.textContent = 'New selection. Check Square before paying again if you already completed checkout. / 可以重新选择；如果已完成付款，请先检查 Square，避免重复付款。';
         } catch (exception) {
@@ -177,6 +184,11 @@ window.initializeTicketCheckout = function (options) {
             const settings = await readConfig();
             if (settings.environment !== config.environment) {
                 changeMode(settings);
+                return;
+            }
+            if (Boolean(settings.ticketsEnabled) !== Boolean(config.ticketsEnabled)) {
+                changeMode(settings);
+                status.textContent = 'Ticket registration has changed. Check Square for any previous payment, then review your details before starting a new registration. / 门票登记方式已更新，请先检查 Square 中之前的付款，再核对信息后重新登记。';
                 return;
             }
             if (current.couponCode && settings.couponEnabled !== true) {
@@ -206,6 +218,21 @@ window.initializeTicketCheckout = function (options) {
                     const settings = await readConfig();
                     if (settings.environment !== config.environment) {
                         changeMode(settings);
+                        return;
+                    }
+                }
+                if (config.ticketsEnabled) {
+                    if (!/^\/tickets\/[0-9a-f]{48}$/.test(result.registrationPath) ||
+                        !['pending', 'free', 'paid', 'refund_review', 'cancelled'].includes(result.ticketStatus) ||
+                        result.amountCents !== amount(pending) || result.environment !== config.environment ||
+                        typeof result.orderId !== 'string' || !result.orderId) throw new Error('Invalid ticket registration response.');
+                    sessionStorage.setItem(options.storageKey, JSON.stringify({ request: pending, config, registrationPath: result.registrationPath }));
+                    if (booking) {
+                        booking.href = result.registrationPath;
+                        booking.hidden = false;
+                    }
+                    if (result.ticketStatus !== 'pending') {
+                        window.location.assign(result.registrationPath);
                         return;
                     }
                 }
@@ -270,6 +297,13 @@ window.initializeTicketCheckout = function (options) {
                 adults.value = String(previous.request.adults);
                 children.value = String(previous.request.children);
                 donation.value = (previous.request.donationCents / 100).toFixed(2);
+                if (settings.ticketsEnabled && previous.config.ticketsEnabled) {
+                    if (typeof previous.request.registrantName !== 'string' || typeof previous.request.registrantEmail !== 'string') {
+                        throw new Error('Stored registration contact is invalid.');
+                    }
+                    registrantName.value = previous.request.registrantName;
+                    registrantEmail.value = previous.request.registrantEmail;
+                }
                 if (previous.request.couponCode) {
                     if (!coupon || settings.couponEnabled !== true || typeof previous.request.couponCode !== 'string' ||
                         typeof previous.request.registrantName !== 'string' || typeof previous.request.registrantEmail !== 'string') {
@@ -282,12 +316,22 @@ window.initializeTicketCheckout = function (options) {
                     couponStatus.textContent = 'Resuming your reserved complimentary tickets. / 继续之前预留的免费门票登记。';
                 }
                 if (!selection()) throw new Error('Stored selection is invalid.');
+                if (Boolean(previous.config.ticketsEnabled) !== Boolean(settings.ticketsEnabled)) {
+                    changeMode(settings);
+                    status.textContent = 'Ticket registration has changed. Check Square for any previous payment before starting again. / 门票登记方式已更新，重新登记前请检查 Square 中之前的付款。';
+                    update();
+                    return;
+                }
                 if (previous.config.environment !== settings.environment) {
                     changeMode(settings);
                     update();
                     return;
                 }
                 pending = previous.request;
+                if (booking && /^\/tickets\/[0-9a-f]{48}$/.test(previous.registrationPath)) {
+                    booking.href = previous.registrationPath;
+                    booking.hidden = false;
+                }
                 lock(true);
             }
             config = settings;
