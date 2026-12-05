@@ -50,6 +50,28 @@ window.initializeTicketCheckout = function (options) {
         donation.disabled = locked;
     }
 
+    async function readConfig() {
+        const response = await fetch(options.configEndpoint, { signal: AbortSignal.timeout(15000) });
+        if (!response.ok) throw new Error('Checkout server is unavailable.');
+        const settings = await response.json();
+        if (settings.ticketPricingVersion !== 1 || !['production', 'sandbox'].includes(settings.environment) ||
+            settings.adultCents !== options.adultCents || settings.childCents !== options.childCents ||
+            settings.maxTickets !== 10 || settings.maxDonationCents !== 50000) {
+            throw new Error('Checkout pricing or environment is invalid.');
+        }
+        return settings;
+    }
+
+    function changeMode(settings) {
+        sessionStorage.removeItem(options.storageKey);
+        pending = undefined;
+        config = settings;
+        lock(false);
+        status.textContent = settings.environment === 'production'
+            ? 'The site now accepts real payments. Review your selection and total, then continue to Square. / 网站现已启用真实付款，请检查门票和总额后再前往 Square。'
+            : 'The site is now in sandbox mode. Check any previous real payment in Square before starting again. / 网站现为沙盒模式，重新开始前请先检查 Square 中之前的真实付款。';
+    }
+
     [adults, children, donation].forEach(input => input.addEventListener('input', update));
     if (reset) reset.addEventListener('click', () => {
         try {
@@ -71,10 +93,17 @@ window.initializeTicketCheckout = function (options) {
             update();
             return;
         }
-        let stage = 'storage';
+        let stage = 'config';
         inFlight = true;
+        lock(true);
         update();
         try {
+            const settings = await readConfig();
+            if (settings.environment !== config.environment) {
+                changeMode(settings);
+                return;
+            }
+            stage = 'storage';
             if (!pending) {
                 const request = { ...current, idempotencyKey: crypto.randomUUID() };
                 sessionStorage.setItem(options.storageKey, JSON.stringify({ request, config }));
@@ -91,6 +120,13 @@ window.initializeTicketCheckout = function (options) {
             });
             const result = await response.json();
             if (response.ok) {
+                if (result.environment !== config.environment) {
+                    const settings = await readConfig();
+                    if (settings.environment !== config.environment) {
+                        changeMode(settings);
+                        return;
+                    }
+                }
                 const url = new URL(result.url);
                 if (url.protocol !== 'https:' || url.hostname !== (config.environment === 'sandbox' ? 'sandbox.square.link' : 'square.link') ||
                     url.port || url.username || url.password || !/^\/u\/[a-zA-Z0-9_-]+$/.test(url.pathname) || url.search || url.hash ||
@@ -109,7 +145,10 @@ window.initializeTicketCheckout = function (options) {
             }
         } catch (exception) {
             console.error('Unable to create checkout:', exception.name);
-            status.textContent = stage === 'storage'
+            if (!pending) lock(false);
+            status.textContent = stage === 'config'
+                ? 'Unable to check the current payment mode. Please retry; no new checkout was requested. / 无法检查当前付款模式，请重试；尚未请求新的付款页面。'
+                : stage === 'storage'
                 ? 'Enable session storage in your browser before checkout. / 请在浏览器中启用会话存储后再付款。'
                 : 'Checkout creation could not be confirmed. Retry this same selection. / 无法确认付款页面是否创建，请重试当前选择。';
         } finally {
@@ -120,19 +159,12 @@ window.initializeTicketCheckout = function (options) {
 
     async function initialize() {
         try {
-            const response = await fetch(options.configEndpoint, { signal: AbortSignal.timeout(15000) });
-            if (!response.ok) throw new Error('Checkout server is unavailable.');
-            const settings = await response.json();
-            if (settings.ticketPricingVersion !== 1 || !['production', 'sandbox'].includes(settings.environment) ||
-                settings.adultCents !== options.adultCents || settings.childCents !== options.childCents ||
-                settings.maxTickets !== 10 || settings.maxDonationCents !== 50000) {
-                throw new Error('Checkout pricing or environment is invalid.');
-            }
+            const settings = await readConfig();
             const saved = sessionStorage.getItem(options.storageKey);
             if (saved) {
                 const previous = JSON.parse(saved);
                 if (!previous.request || !previous.config ||
-                    previous.config.environment !== settings.environment ||
+                    !['production', 'sandbox'].includes(previous.config.environment) ||
                     previous.config.adultCents !== settings.adultCents || previous.config.childCents !== settings.childCents ||
                     typeof previous.request.idempotencyKey !== 'string' ||
                     !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(previous.request.idempotencyKey) ||
@@ -144,6 +176,11 @@ window.initializeTicketCheckout = function (options) {
                 children.value = String(previous.request.children);
                 donation.value = (previous.request.donationCents / 100).toFixed(2);
                 if (!selection()) throw new Error('Stored selection is invalid.');
+                if (previous.config.environment !== settings.environment) {
+                    changeMode(settings);
+                    update();
+                    return;
+                }
                 pending = previous.request;
                 lock(true);
             }

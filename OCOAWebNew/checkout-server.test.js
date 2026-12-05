@@ -148,7 +148,7 @@ test('requires explicit production configuration and HTTPS', () => {
     assert.equal(loadConfig(env).listenHost, '0.0.0.0');
 });
 
-async function setupPage(responses, storage = new Map()) {
+async function setupPage(responses, storage = new Map(), settings = pricing) {
     const input = value => ({ value, disabled: false, addEventListener(event, handler) { this.change = handler; } });
     const form = { addEventListener(event, handler) { this.submit = handler; } };
     const adults = input('2');
@@ -167,7 +167,7 @@ async function setupPage(responses, storage = new Map()) {
         sessionStorage: { getItem: name => storage.get(name) || null, setItem: (name, value) => storage.set(name, value),
             removeItem: name => storage.delete(name) },
         fetch: async (url, options) => {
-            if (url === '/api/checkout-config') return { ok: true, json: async () => pricing };
+            if (url === '/api/checkout-config') return { ok: true, json: async () => ({ ...settings }) };
             requests.push(JSON.parse(options.body));
             const next = responses.shift();
             return { ok: next.ok, json: async () => next.body };
@@ -176,7 +176,8 @@ async function setupPage(responses, storage = new Map()) {
     await context.window.initializeTicketCheckout({ prefix: 'ticket', formId: 'ticketForm',
         configEndpoint: '/api/checkout-config', paymentEndpoint: '/api/payment-link',
         adultCents: 2600, childCents: 1600, storageKey: 'checkout-test' });
-    return { form, adults, children, donation, total, button, status, reset, requests, storage, redirect: () => redirected };
+    return { form, adults, children, donation, total, button, status, reset, requests, storage, redirect: () => redirected,
+        setEnvironment: environment => { settings = { ...settings, environment }; } };
 }
 
 test('registration shows exact live total, rejects invalid amounts, and preserves retry key across reloads', async () => {
@@ -214,4 +215,36 @@ test('registration rejects wrong totals/URLs and allows a fresh selection after 
     assert.equal(page.adults.disabled, false);
     assert.equal(page.storage.size, 0);
     assert.match(page.status.textContent, /rejected/);
+});
+
+test('an older sandbox tab requires review before sending a live checkout request', async () => {
+    const page = await setupPage([{ ok: true, body: { url: 'https://square.link/u/example',
+        orderId: 'order-123', amountCents: 11234, environment: 'production' } }], new Map(), { ...pricing, environment: 'sandbox' });
+    page.setEnvironment('production');
+    await page.form.submit({ preventDefault() {} });
+    assert.equal(page.requests.length, 0);
+    assert.equal(page.redirect(), undefined);
+    assert.match(page.status.textContent, /now accepts real payments/);
+    assert.equal(page.adults.disabled, false);
+    assert.equal(page.total.textContent, '$112.34');
+    await page.form.submit({ preventDefault() {} });
+    assert.equal(page.requests.length, 1);
+    assert.equal(page.redirect(), 'https://square.link/u/example');
+});
+
+test('refresh recovers a sandbox selection without reusing its checkout key for production', async () => {
+    const previousKey = '8e2c47c4-a188-4e70-958c-fb7dd9426529';
+    const storage = new Map([['checkout-test', JSON.stringify({
+        request: { ...selection, idempotencyKey: previousKey }, config: { ...pricing, environment: 'sandbox' }
+    })]]);
+    const page = await setupPage([{ ok: true, body: { url: 'https://square.link/u/example',
+        orderId: 'order-123', amountCents: 11234, environment: 'production' } }], storage);
+    assert.equal(page.button.disabled, false);
+    assert.equal(page.adults.disabled, false);
+    assert.equal(page.total.textContent, '$112.34');
+    assert.equal(storage.size, 0);
+    assert.match(page.status.textContent, /now accepts real payments/);
+    await page.form.submit({ preventDefault() {} });
+    assert.notEqual(page.requests[0].idempotencyKey, previousKey);
+    assert.equal(page.redirect(), 'https://square.link/u/example');
 });
