@@ -143,6 +143,9 @@ test('requires explicit production configuration and HTTPS', () => {
     assert.throws(() => loadConfig({ ...env, PUBLIC_BASE_URL: 'https://ocoa.example/events' }));
     assert.throws(() => loadConfig({ ...env, PORT: 'bad' }));
     assert.equal(loadConfig({ ...env, SQUARE_ENVIRONMENT: 'sandbox', PUBLIC_BASE_URL: 'http://localhost:4000' }).port, 10000);
+    assert.equal(loadConfig({ ...env, SQUARE_ENVIRONMENT: 'sandbox', PUBLIC_BASE_URL: 'http://localhost:4000' }).listenHost, '127.0.0.1');
+    assert.equal(loadConfig({ ...env, SQUARE_ENVIRONMENT: 'sandbox' }).listenHost, '0.0.0.0');
+    assert.equal(loadConfig(env).listenHost, '0.0.0.0');
 });
 
 async function setupPage(responses, storage = new Map()) {

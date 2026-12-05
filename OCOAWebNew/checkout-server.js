@@ -26,7 +26,8 @@ function loadConfig(env) {
     const port = Number(env.PORT || 4000);
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be between 1 and 65535.');
     return { environment: env.SQUARE_ENVIRONMENT, accessToken: env.SQUARE_ACCESS_TOKEN,
-        locationId: env.SQUARE_LOCATION_ID, publicOrigin: url.origin, port };
+        locationId: env.SQUARE_LOCATION_ID, publicOrigin: url.origin, port,
+        listenHost: local ? '127.0.0.1' : '0.0.0.0' };
 }
 
 function createServer(config, squareFetch = fetch) {
@@ -130,7 +131,7 @@ if (require.main === module) {
         console.error('Checkout server could not start:', error.code);
         process.exit(1);
     });
-    server.listen(config.port, config.environment === 'production' ? '0.0.0.0' : '127.0.0.1', () => {
+    server.listen(config.port, config.listenHost, () => {
         console.log(`${config.environment === 'production' ? 'LIVE PAYMENTS' : 'Sandbox only'}: ${config.publicOrigin}/#events`);
     });
     process.on('SIGTERM', () => server.close(() => process.exit(0)));
