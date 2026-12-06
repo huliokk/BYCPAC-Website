@@ -116,6 +116,29 @@ test('stored Gmail authorization verifies the sender and composes QR attachments
     assert.match(mime, new RegExp(payload.attachments[0].content));
 });
 
+test('stored Gmail authorization exposes only allowlisted OAuth reasons and never sends on token failure', async () => {
+    for (const reason of ['invalid_grant', 'invalid_client', 'unauthorized_client', 'PRIVATE_PROVIDER_DETAIL']) {
+        let requests = 0;
+        const sender = createStoredGmailSender({ ...config, gmailRefreshToken: 'private-test-refresh' }, {
+            makeClient: () => ({ setCredentials: () => {}, getAccessToken: async () => {
+                const error = new Error('PRIVATE_TOKEN_AND_PROVIDER_RESPONSE');
+                error.response = { data: { error: reason, error_description: 'PRIVATE_TOKEN_AND_PROVIDER_RESPONSE' } };
+                throw error;
+            } }),
+            fetch: async () => { requests++; throw new Error('No Google API request should occur.'); }
+        });
+        await assert.rejects(sender.sendMail({}, 'delivery-key'), error => {
+            assert.equal(error.code, reason.startsWith('PRIVATE_')
+                ? 'GMAIL_PREPARATION_FAILED' : `GMAIL_OAUTH_${reason.toUpperCase()}`);
+            assert.equal(error.deliveryUncertain, undefined);
+            assert.doesNotMatch(error.message, /PRIVATE_/);
+            assert.equal(error.cause, undefined);
+            return true;
+        });
+        assert.equal(requests, 0);
+    }
+});
+
 test('stored Gmail delivery distinguishes safe rejection from an uncertain send and never sends from another account', async () => {
     const payload = { from: config.gmailAddress, to: ['buyer@example.test'], subject: 'Test', text: 'Test', attachments: [] };
     for (const scenario of ['mismatch', 'authorization', 403, 429, 500, 'timeout', 'invalid-response']) {

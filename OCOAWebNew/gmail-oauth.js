@@ -107,6 +107,10 @@ function createStoredGmailSender(config, options = {}) {
                         content: Buffer.from(item.content, 'base64'), contentType: 'image/png' })) })).toString('base64url');
             } catch (error) {
                 if (typeof error.code === 'string' && /^GMAIL_/.test(error.code)) throw error;
+                const oauthError = error.response?.data?.error;
+                if (['invalid_grant', 'invalid_client', 'unauthorized_client'].includes(oauthError)) {
+                    throw failure(`GMAIL_OAUTH_${oauthError.toUpperCase()}`, 'Google rejected the stored Gmail authorization.');
+                }
                 throw failure('GMAIL_PREPARATION_FAILED', 'Unable to authorize or prepare the Gmail message.');
             }
             let response;
