@@ -170,10 +170,11 @@ class TicketService {
     async emailPayload(registration) {
         const tickets = await this.store.tickets(registration.id);
         if (tickets.length !== registration.adults + registration.children) throw new Error('Ticket email has an incomplete ticket set.');
+        const sandbox = this.config.environment === 'sandbox';
         const attachments = [];
         const lines = [`Hello ${registration.registrant_name},`, '',
             '2027 Chinese New Year Gala - January 30, 2027, 2:00-4:00 PM',
-            'SANDBOX TEST ONLY. These tickets do not grant real admission.', '',
+            ...(sandbox ? ['SANDBOX TEST ONLY. These tickets do not grant real admission.', ''] : ['']),
             `Registration: ${this.config.publicOrigin}/tickets/${registration.booking_token}`,
             `Square order: ${registration.order_id}`, ''];
         for (const ticket of tickets) {
@@ -183,7 +184,7 @@ class TicketService {
         }
         lines.push('', 'Bring each ticket QR to staff for check-in. Keep ticket links private.');
         return { from: this.config.emailFrom, to: [registration.registrant_email],
-            subject: 'SANDBOX TEST - 2027 Gala ticket QR codes', text: lines.join('\n'), attachments };
+            subject: `${sandbox ? 'SANDBOX TEST - ' : ''}2027 Gala ticket QR codes`, text: lines.join('\n'), attachments };
     }
 
     async correctRejectedEmail(bookingToken, input) {

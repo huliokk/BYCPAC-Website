@@ -40,6 +40,13 @@ test('PostgreSQL persists unique confirmed tickets, atomic admission and leased 
             assert.equal(new Set(tickets.map(item => item.token)).size, 3);
             assert.ok(tickets.every(item => /^[0-9a-f]{48}$/.test(item.token)));
             assert.equal((await stores[0].booking(row.booking_token)).registrant_email, undefined);
+            const otherCampaign = new TicketStore(pools[1].pool, `${campaign}:other-environment`);
+            assert.equal(await otherCampaign.byId(row.id), null);
+            assert.equal(await otherCampaign.byOrder('test-order'), null);
+            assert.equal(await otherCampaign.byCheckoutKey(input.idempotencyKey), null);
+            assert.equal(await otherCampaign.booking(row.booking_token), null);
+            assert.equal(await otherCampaign.ticket(tickets[0].token), null);
+            await assert.rejects(otherCampaign.checkIn(tickets[0].token), /not found/);
             await pools[1].close();
             pools[1] = new CouponStore(process.env.COUPON_TEST_DATABASE_URL);
             stores = pools.map(pool => new TicketStore(pool.pool, campaign));

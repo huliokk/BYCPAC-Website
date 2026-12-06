@@ -239,6 +239,21 @@ test('QR PNGs independently decode to the precise per-ticket URL', async () => {
     assert.throws(() => service.qr('../bad'), /Invalid ticket/);
 });
 
+test('production ticket emails use live URLs and omit sandbox-only admission warnings', async () => {
+    const { store, registration, tickets } = fixture();
+    const production = { ...config, environment: 'production', publicOrigin: 'https://live-tickets.example' };
+    const service = new TicketService(production, store, null);
+    const payload = await service.emailPayload(registration);
+    assert.equal(payload.subject, '2027 Gala ticket QR codes');
+    assert.ok(!/sandbox|do not grant real admission/i.test(payload.text));
+    assert.ok(payload.text.includes(`${production.publicOrigin}/tickets/${registration.booking_token}`));
+    assert.equal(payload.attachments.length, registration.adults + registration.children);
+    for (let index = 0; index < tickets.length; index++) {
+        assert.equal(decoded(Buffer.from(payload.attachments[index].content, 'base64')),
+            `${production.publicOrigin}/ticket/${tickets[index].token}`);
+    }
+});
+
 test('ticket email preserves payload and provider idempotency across failures and stops after acceptance', async () => {
     const { store, registration, tickets } = fixture();
     Object.assign(registration, { state: 'free', order_id: 'order-1', email_state: 'pending' });
@@ -259,6 +274,8 @@ test('ticket email preserves payload and provider idempotency across failures an
     assert.equal(requests[0].body, requests[1].body);
     assert.equal(registration.email_state, 'accepted');
     const payload = JSON.parse(requests[0].body);
+    assert.equal(payload.subject, 'SANDBOX TEST - 2027 Gala ticket QR codes');
+    assert.ok(payload.text.includes('SANDBOX TEST ONLY. These tickets do not grant real admission.'));
     assert.deepEqual(payload.to, [input.registrantEmail]);
     assert.equal(payload.attachments.length, 3);
     for (let index = 0; index < tickets.length; index++) {
@@ -425,25 +442,30 @@ test('webhook signatures cover the exact raw body and URL; staff cookies expire 
     assert.equal(isStaff({ ...config, publicOrigin: 'https://other.example' }, cookie, now), false);
 });
 
-test('ticket configuration is opt-in and cannot enable this development feature in production', () => {
+test('ticket configuration is opt-in and requires complete settings in sandbox and production', () => {
     const env = { SQUARE_ENVIRONMENT: 'sandbox', SQUARE_ACCESS_TOKEN: 'test-token', SQUARE_LOCATION_ID: 'location',
         PUBLIC_BASE_URL: config.publicOrigin, COUPON_DATABASE_URL: 'test-database', ENABLE_TICKETS: 'true',
         SQUARE_WEBHOOK_SIGNATURE_KEY: config.webhookKey, TICKET_STAFF_PASSWORD: config.staffPassword,
         RESEND_API_KEY: config.resendKey, TICKET_EMAIL_FROM: config.emailFrom };
     assert.equal(loadConfig(env).ticketsEnabled, true);
-    assert.throws(() => loadConfig({ ...env, SQUARE_ENVIRONMENT: 'production' }), /only for sandbox/);
+    const production = { ...env, SQUARE_ENVIRONMENT: 'production' };
+    assert.equal(loadConfig(production).ticketsEnabled, true);
     for (const missing of ['COUPON_DATABASE_URL', 'SQUARE_WEBHOOK_SIGNATURE_KEY', 'RESEND_API_KEY', 'TICKET_EMAIL_FROM']) {
         assert.throws(() => loadConfig({ ...env, [missing]: '' }), /require/);
+        assert.throws(() => loadConfig({ ...production, [missing]: '' }), /require/);
     }
     assert.throws(() => loadConfig({ ...env, TICKET_STAFF_PASSWORD: 'short' }), /private/);
     assert.equal(loadConfig({ ...env, ENABLE_TICKETS: 'false', RESEND_API_KEY: '' }).ticketsEnabled, false);
+    assert.equal(loadConfig({ ...production, ENABLE_TICKETS: undefined, RESEND_API_KEY: '' }).ticketsEnabled, false);
     const gmail = { ...env, TICKET_EMAIL_PROVIDER: 'gmail', RESEND_API_KEY: '', TICKET_EMAIL_FROM: '',
         GMAIL_ADDRESS: 'sender@gmail.com', GOOGLE_OAUTH_CLIENT_ID: 'test-client',
         GOOGLE_OAUTH_CLIENT_SECRET: 'test-secret', GMAIL_REFRESH_TOKEN: 'test-refresh' };
     assert.equal(loadConfig(gmail).emailFrom, gmail.GMAIL_ADDRESS);
     assert.equal(loadConfig(gmail).emailProvider, 'gmail');
+    assert.equal(loadConfig({ ...gmail, SQUARE_ENVIRONMENT: 'production' }).ticketsEnabled, true);
     for (const missing of ['GMAIL_ADDRESS', 'GOOGLE_OAUTH_CLIENT_ID', 'GOOGLE_OAUTH_CLIENT_SECRET', 'GMAIL_REFRESH_TOKEN']) {
         assert.throws(() => loadConfig({ ...gmail, [missing]: '' }), /Gmail ticket emails require/);
+        assert.throws(() => loadConfig({ ...gmail, SQUARE_ENVIRONMENT: 'production', [missing]: '' }), /Gmail ticket emails require/);
     }
     assert.throws(() => loadConfig({ ...gmail, TICKET_EMAIL_PROVIDER: 'smtp' }), /resend or gmail/);
 });

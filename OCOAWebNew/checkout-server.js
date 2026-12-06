@@ -36,7 +36,6 @@ function loadConfig(env) {
     if (!['resend', 'gmail'].includes(emailProvider)) throw new Error('TICKET_EMAIL_PROVIDER must be resend or gmail.');
     const emailFrom = emailProvider === 'gmail' ? env.GMAIL_ADDRESS : env.TICKET_EMAIL_FROM;
     if (ticketsEnabled) {
-        if (env.SQUARE_ENVIRONMENT !== 'sandbox') throw new Error('QR tickets are enabled only for sandbox development.');
         if (!env.COUPON_DATABASE_URL || !env.SQUARE_WEBHOOK_SIGNATURE_KEY) {
             throw new Error('QR tickets require the database and Square webhook signature key.');
         }
