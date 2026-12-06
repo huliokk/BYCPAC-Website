@@ -215,7 +215,7 @@ class TicketStore {
         return result.rows.map(row => row.id);
     }
 
-    async correctRejectedEmail(bookingToken, email, from, provider = 'resend') {
+    async correctRejectedEmail(bookingToken, email, from, provider = 'resend', bcc) {
         if (!['resend', 'gmail'].includes(provider)) throw new Error('Invalid ticket email provider.');
         return this.transaction(async client => {
             const result = await client.query(`SELECT * FROM gala_ticket_registrations
@@ -231,7 +231,10 @@ class TicketStore {
                 Array.isArray(previous.to) && previous.to.length === 1 && previous.to[0] === email) {
                 throw couponError('This email already targets that address. Normal retries preserve its existing delivery key.', 409);
             }
-            const payload = { ...previous, from, to: [email] };
+            if (!Array.isArray(bcc) || bcc.length !== 1 || typeof bcc[0] !== 'string' || !bcc[0]) {
+                throw new Error('Ticket email BCC is required.');
+            }
+            const payload = { ...previous, from, to: [email], bcc };
             await client.query(`UPDATE gala_ticket_registrations SET
                 email_history = email_history || jsonb_build_array(jsonb_build_object(
                     'corrected_at',now(),'previous_attempts_rejected',true,'key',email_key,

@@ -36,10 +36,10 @@
         element('emailCorrection').hidden = !authenticated || !correctable;
     }
 
-    function showWarning(message) {
+    function showWarning(message, checkedIn = false) {
         warningOnly = true;
         element('ticketPage').className = 'warning-only';
-        status.className = 'error';
+        status.className = checkedIn ? 'error checked-warning' : 'error';
         status.textContent = message;
         staffControls();
     }
@@ -107,7 +107,7 @@
             if (single) {
                 ticket = result;
                 if (result.checked_in_at) {
-                    showWarning('Invalid ticket / Has been checked in\n门票无效 / 已登记入场');
+                    showWarning('Has been checked in\nor invalid ticket\n已登记入场\n或门票无效', true);
                     return;
                 }
                 if (!['free', 'paid'].includes(result.state)) {

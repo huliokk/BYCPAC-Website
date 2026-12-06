@@ -338,6 +338,7 @@ test('production ticket emails use live URLs and omit sandbox-only admission war
     const service = new TicketService(production, store, null);
     const payload = await service.emailPayload(registration);
     assert.equal(payload.subject, '2027 Gala ticket QR codes');
+    assert.deepEqual(payload.bcc, ['ocoatickets@gmail.com']);
     assert.ok(!/sandbox|do not grant real admission/i.test(payload.text));
     assert.ok(payload.text.includes(`${production.publicOrigin}/tickets/${registration.booking_token}`));
     assert.equal(payload.attachments.length, registration.adults + registration.children);
@@ -370,6 +371,7 @@ test('ticket email preserves payload and provider idempotency across failures an
     assert.equal(payload.subject, 'SANDBOX TEST - 2027 Gala ticket QR codes');
     assert.ok(payload.text.includes('SANDBOX TEST ONLY. These tickets do not grant real admission.'));
     assert.deepEqual(payload.to, [input.registrantEmail]);
+    assert.deepEqual(payload.bcc, ['ocoatickets@gmail.com']);
     assert.equal(payload.attachments.length, 3);
     for (let index = 0; index < tickets.length; index++) {
         assert.equal(decoded(Buffer.from(payload.attachments[index].content, 'base64')),
@@ -393,7 +395,7 @@ test('email correction requires a private booking token, valid recipient and exp
     await assert.rejects(service.correctRejectedEmail('../invalid', body), /valid recipient/);
     assert.equal(calls.length, 0);
     assert.deepEqual(await service.correctRejectedEmail(token, body), { emailState: 'pending' });
-    assert.deepEqual(calls, [[token, 'corrected@example.com', config.emailFrom, 'resend']]);
+    assert.deepEqual(calls, [[token, 'corrected@example.com', config.emailFrom, 'resend', ['ocoatickets@gmail.com']]]);
 });
 
 test('Gmail sends existing QR attachments, preserves provider ownership and stops after ambiguous delivery', async () => {
@@ -407,6 +409,7 @@ test('Gmail sends existing QR attachments, preserves provider ownership and stop
                     sends++;
                     assert.equal(key, registration.email_key);
                     assert.deepEqual(payload.to, [input.registrantEmail]);
+                    assert.deepEqual(payload.bcc, ['ocoatickets@gmail.com']);
                     assert.equal(payload.attachments.length, tickets.length);
                     for (let index = 0; index < tickets.length; index++) {
                         assert.equal(decoded(Buffer.from(payload.attachments[index].content, 'base64')),
@@ -454,6 +457,7 @@ test('the Gmail API MIME message contains every independently readable ticket QR
     const service = new TicketService({ ...config, emailProvider: 'gmail' }, store, null, undefined, undefined, gmailSender);
     await service.deliverEmail(registration.id);
     assert.equal(registration.email_state, 'accepted');
+    assert.match(mime, /^Bcc: ocoatickets@gmail\.com\r?$/m);
     const boundary = /boundary="([^"]+)"/.exec(mime)[1];
     const parts = mime.split(`--${boundary}`).filter(part => /Content-Disposition: attachment;/.test(part));
     assert.equal(parts.length, tickets.length);
@@ -495,8 +499,12 @@ test('used, blocked, and missing single tickets show only the prominent invalid 
     ]) {
         const { get } = await singleTicketPage(result);
         assert.equal(get('ticketPage').className, 'warning-only');
-        assert.match(get('status').textContent, /Invalid ticket/);
-        if (result.checked_in_at) assert.match(get('status').textContent, /Has been checked in/);
+        if (result.checked_in_at) {
+            assert.equal(get('status').textContent, 'Has been checked in\nor invalid ticket\n已登记入场\n或门票无效');
+            assert.equal(get('status').className, 'error checked-warning');
+        } else {
+            assert.match(get('status').textContent, /Invalid ticket/);
+        }
         assert.equal(get('staffSection').hidden, true);
         assert.equal(get('checkIn').hidden, true);
     }
@@ -509,7 +517,7 @@ test('successful admission and duplicate admission races replace valid staff con
         assert.equal(get('checkIn').hidden, false);
         await get('checkIn').handlers.click();
         assert.equal(get('ticketPage').className, 'warning-only');
-        assert.match(get('status').textContent, /Has been checked in/);
+        assert.equal(get('status').textContent, 'Has been checked in\nor invalid ticket\n已登记入场\n或门票无效');
         assert.equal(get('staffSection').hidden, true);
         setResult(new Response(JSON.stringify({ error: 'Status temporarily unavailable.' }), { status: 503 }));
         await get('refresh').handlers.click();

@@ -79,7 +79,12 @@ function createGmailSender(config, options = {}) {
 function createStoredGmailSender(config, options = {}) {
     const makeClient = options.makeClient || (settings => new OAuth2Client(settings));
     const googleFetch = options.fetch || fetch;
-    const compose = options.compose || (message => new MailComposer(message).compile().build());
+    const compose = options.compose || (message => {
+        const mime = new MailComposer(message).compile();
+        // The Gmail API uses the MIME Bcc header to identify blind-copy recipients.
+        mime.keepBcc = true;
+        return mime.build();
+    });
     const client = makeClient({ clientId: config.googleClientId, clientSecret: config.googleClientSecret,
         transporterOptions: { timeout: 15000 } });
     client.setCredentials({ refresh_token: config.gmailRefreshToken });
@@ -101,7 +106,7 @@ function createStoredGmailSender(config, options = {}) {
                     payload.from.toLowerCase() !== config.gmailAddress.toLowerCase()) {
                     throw failure('GMAIL_ACCOUNT_MISMATCH', 'Google account and ticket sender do not match.');
                 }
-                raw = (await compose({ from: payload.from, to: payload.to, subject: payload.subject, text: payload.text,
+                raw = (await compose({ from: payload.from, to: payload.to, bcc: payload.bcc, subject: payload.subject, text: payload.text,
                     messageId: `<gala-${key}@${config.gmailAddress.split('@')[1]}>`,
                     attachments: payload.attachments.map(item => ({ filename: item.filename,
                         content: Buffer.from(item.content, 'base64'), contentType: 'image/png' })) })).toString('base64url');

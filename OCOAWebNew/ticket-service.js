@@ -10,6 +10,7 @@ const { couponError } = require('./coupon-store');
 const { createStoredGmailSender } = require('./gmail-oauth');
 
 const validToken = value => typeof value === 'string' && /^[0-9a-f]{48}$/.test(value);
+const ticketEmailBcc = 'ocoatickets@gmail.com';
 
 function validSignature(key, notificationUrl, body, signature) {
     if (typeof signature !== 'string' || !/^[A-Za-z0-9+/]{43}=$/.test(signature)) return false;
@@ -254,7 +255,7 @@ class TicketService {
                 content: (await this.qr(ticket.token)).toString('base64') });
         }
         lines.push('', 'Bring each ticket QR to staff for check-in. Keep ticket links private.');
-        return { from: this.config.emailFrom, to: [registration.registrant_email],
+        return { from: this.config.emailFrom, to: [registration.registrant_email], bcc: [ticketEmailBcc],
             subject: `${sandbox ? 'SANDBOX TEST - ' : ''}2027 Gala ticket QR codes`, text: lines.join('\n'), attachments };
     }
 
@@ -265,7 +266,8 @@ class TicketService {
             /[<>\x00-\x1f\x7f]/.test(email)) {
             throw couponError('Enter a valid recipient and confirm that every prior attempt was rejected in Resend logs. Do not resend an uncertain delivery.');
         }
-        return this.store.correctRejectedEmail(bookingToken, email, this.config.emailFrom, this.config.emailProvider || 'resend');
+        return this.store.correctRejectedEmail(bookingToken, email, this.config.emailFrom,
+            this.config.emailProvider || 'resend', [ticketEmailBcc]);
     }
 
     async deliverEmail(id) {

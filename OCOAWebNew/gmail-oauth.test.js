@@ -92,7 +92,7 @@ test('rejects invalid state and an unexpected Google account', async () => {
 
 test('stored Gmail authorization verifies the sender and composes QR attachments without SMTP', async () => {
     const calls = [];
-    const payload = { from: config.gmailAddress, to: ['buyer@yahoo.example'], subject: 'Gala QRs',
+    const payload = { from: config.gmailAddress, to: ['buyer@yahoo.example'], bcc: ['ocoatickets@gmail.com'], subject: 'Gala QRs',
         text: 'Sandbox test tickets', attachments: [{ filename: 'gala-adult-1.png', content: Buffer.from('PNG test').toString('base64') }] };
     const sender = createStoredGmailSender({ ...config, gmailRefreshToken: 'private-test-refresh' }, {
         makeClient: settings => {
@@ -111,6 +111,7 @@ test('stored Gmail authorization verifies the sender and composes QR attachments
     assert.equal(calls[1].url, 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send');
     const mime = Buffer.from(JSON.parse(calls[1].options.body).raw, 'base64url').toString();
     assert.match(mime, /To: buyer@yahoo\.example/);
+    assert.match(mime, /^Bcc: ocoatickets@gmail\.com\r?$/m);
     assert.match(mime, /Message-ID: <gala-test-delivery-key@example\.test>/);
     assert.match(mime, /filename=gala-adult-1\.png|filename="gala-adult-1\.png"/);
     assert.match(mime, new RegExp(payload.attachments[0].content));
