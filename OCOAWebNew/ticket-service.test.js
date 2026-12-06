@@ -425,6 +425,63 @@ test('the Gmail API MIME message contains every independently readable ticket QR
     }
 });
 
+async function singleTicketPage(result, checkInStatus = 200) {
+    const elements = {};
+    const get = id => elements[id] ||= { hidden: true, value: '', children: [], handlers: {},
+        addEventListener(name, handler) { this.handlers[name] = handler; },
+        replaceChildren(...items) { this.children = items; } };
+    const context = {
+        document: { getElementById: get }, location: { pathname: `/ticket/${token}` }, AbortSignal, console,
+        setTimeout: () => 1, clearTimeout: () => {},
+        fetch: async path => {
+            if (path === '/api/staff/session') return json({ authenticated: true });
+            if (path.endsWith('/check-in')) {
+                result.checked_in_at = '2027-01-30T19:00:00Z';
+                return checkInStatus === 200 ? json({ checkedInAt: result.checked_in_at })
+                    : new Response(JSON.stringify({ error: 'Ticket has already been checked in.' }), { status: checkInStatus });
+            }
+            return result instanceof Response ? result.clone() : json(result);
+        }
+    };
+    vm.runInNewContext(fs.readFileSync(require.resolve('./tickets.js'), 'utf8'), context);
+    await new Promise(resolve => setImmediate(resolve));
+    return { get, setResult(value) { result = value; } };
+}
+
+test('used, blocked, and missing single tickets show only the prominent invalid warning', async () => {
+    for (const result of [
+        { state: 'paid', environment: 'production', checked_in_at: '2027-01-30T19:00:00Z' },
+        { state: 'refund_review', environment: 'production', checked_in_at: null },
+        { state: 'cancelled', environment: 'production', checked_in_at: null },
+        new Response(JSON.stringify({ error: 'Ticket or registration not found.' }), { status: 404 })
+    ]) {
+        const { get } = await singleTicketPage(result);
+        assert.equal(get('ticketPage').className, 'warning-only');
+        assert.match(get('status').textContent, /Invalid ticket/);
+        if (result.checked_in_at) assert.match(get('status').textContent, /Has been checked in/);
+        assert.equal(get('staffSection').hidden, true);
+        assert.equal(get('checkIn').hidden, true);
+    }
+});
+
+test('successful admission and duplicate admission races replace valid staff controls with the warning', async () => {
+    for (const code of [200, 409]) {
+        const { get, setResult } = await singleTicketPage(
+            { state: 'free', environment: 'production', kind: 'adult', ordinal: 1, checked_in_at: null }, code);
+        assert.equal(get('checkIn').hidden, false);
+        await get('checkIn').handlers.click();
+        assert.equal(get('ticketPage').className, 'warning-only');
+        assert.match(get('status').textContent, /Has been checked in/);
+        assert.equal(get('staffSection').hidden, true);
+        setResult(new Response(JSON.stringify({ error: 'Status temporarily unavailable.' }), { status: 503 }));
+        await get('refresh').handlers.click();
+        assert.equal(get('ticketPage').className, '');
+        assert.match(get('status').textContent, /temporarily unavailable/);
+        assert.equal(get('checkIn').hidden, true);
+        assert.equal(get('staffSection').hidden, true);
+    }
+});
+
 test('booking email correction stays staff-only, preserves QR cards on session failure and clears submitted contact', async () => {
     function element() {
         return { hidden: true, value: '', checked: false, children: [], handlers: {},

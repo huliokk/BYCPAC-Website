@@ -10,6 +10,7 @@
     let booking;
     let timer;
     let polls = 0;
+    let warningOnly = false;
 
     async function request(path, body) {
         const response = await fetch(path, body === undefined
@@ -17,18 +18,30 @@
             : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
                 signal: AbortSignal.timeout(20000) });
         const result = await response.json();
-        if (!response.ok) throw new Error(result.error || 'Request could not be confirmed. / 无法确认请求。');
+        if (!response.ok) {
+            const error = new Error(result.error || 'Request could not be confirmed. / 无法确认请求。');
+            error.status = response.status;
+            throw error;
+        }
         return result;
     }
 
     function staffControls() {
         const correctable = booking && ['free', 'paid'].includes(booking.state) && booking.email_state === 'failed' &&
             (booking.email_provider || 'resend') === 'resend';
-        element('staffSection').hidden = !ticket && !correctable && !authenticated;
+        element('staffSection').hidden = warningOnly || (!ticket && !correctable && !authenticated);
         element('staffLogin').hidden = authenticated;
         element('logout').hidden = !authenticated;
         element('checkIn').hidden = !authenticated || !ticket || !['free', 'paid'].includes(ticket.state) || Boolean(ticket.checked_in_at);
         element('emailCorrection').hidden = !authenticated || !correctable;
+    }
+
+    function showWarning(message) {
+        warningOnly = true;
+        element('ticketPage').className = 'warning-only';
+        status.className = 'error';
+        status.textContent = message;
+        staffControls();
     }
 
     function stateMessage(state, checkedIn) {
@@ -74,7 +87,13 @@
 
     async function load() {
         clearTimeout(timer);
+        warningOnly = false;
+        element('ticketPage').className = '';
         status.className = '';
+        ticket = undefined;
+        element('checkIn').hidden = true;
+        element('staffSection').hidden = true;
+        element('summary').textContent = '';
         try {
             if (!match) throw new Error('Invalid ticket link. / 门票链接无效。');
             const single = match[1] === 'ticket';
@@ -87,6 +106,14 @@
             element('staffSection').hidden = false;
             if (single) {
                 ticket = result;
+                if (result.checked_in_at) {
+                    showWarning('Invalid ticket / Has been checked in\n门票无效 / 已登记入场');
+                    return;
+                }
+                if (!['free', 'paid'].includes(result.state)) {
+                    showWarning(`Invalid ticket / 门票无效\n${stateMessage(result.state, false)}`);
+                    return;
+                }
                 element('summary').textContent = `${result.kind === 'adult' ? 'Adult / 成人' : 'Child / 儿童'} · ${result.ordinal}`;
             } else {
                 booking = result;
@@ -116,6 +143,7 @@
             console.error('Unable to load tickets:', error.name);
             status.className = 'error';
             status.textContent = error.message;
+            if (match && match[1] === 'ticket' && error.status === 404) showWarning('Invalid ticket / 门票无效');
         }
     }
 
@@ -146,6 +174,7 @@
             staffStatus.textContent = 'Admission recorded. / 已记录入场。';
         } catch (error) {
             console.error('Check-in failed:', error.name);
+            await load();
             staffStatus.textContent = error.message;
         } finally {
             button.disabled = false;
