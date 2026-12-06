@@ -70,6 +70,11 @@ test('creates production checkout with exact adult, child and donation total and
         assert.ok(html.includes('ticketForm'));
         assert.ok(!html.includes('https://square.link/u/sFBmQhGu'));
         assert.equal((await fetch(`${base}/assets/donation-qr-code.png`)).status, 200);
+        for (const name of ['ticket-valid.png', 'ticket-invalid.png']) {
+            const image = await fetch(`${base}/assets/${name}`);
+            assert.equal(image.status, 200);
+            assert.equal(image.headers.get('content-type'), 'image/png');
+        }
     });
 });
 

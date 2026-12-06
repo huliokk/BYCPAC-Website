@@ -11,6 +11,7 @@
     let timer;
     let polls = 0;
     let warningOnly = false;
+    let speechAttempt = 0;
 
     async function request(path, body) {
         const response = await fetch(path, body === undefined
@@ -36,12 +37,46 @@
         element('emailCorrection').hidden = !authenticated || !correctable;
     }
 
+    function playWarning() {
+        const audioStatus = element('warningAudioStatus');
+        if (typeof window === 'undefined' || !window.speechSynthesis ||
+            typeof window.SpeechSynthesisUtterance !== 'function') {
+            element('warningAudio').disabled = true;
+            audioStatus.textContent = 'Spoken warnings are not supported on this device. / 此设备不支持语音警告。';
+            return;
+        }
+        const attempt = ++speechAttempt;
+        try {
+            const speech = new window.SpeechSynthesisUtterance('This ticket has been used or invalid');
+            speech.lang = 'en-US';
+            speech.onstart = () => {
+                if (attempt === speechAttempt && warningOnly) audioStatus.textContent = '';
+            };
+            speech.onerror = () => {
+                if (attempt === speechAttempt && warningOnly) {
+                    audioStatus.textContent = 'Sound could not play. Tap Play warning. / 无法播放声音，请点击播放警告。';
+                }
+            };
+            window.speechSynthesis.cancel();
+            window.speechSynthesis.speak(speech);
+        } catch (error) {
+            console.error('Unable to play ticket warning:', error.name);
+            audioStatus.textContent = 'Sound could not play. Tap Play warning. / 无法播放声音，请点击播放警告。';
+        }
+    }
+
     function showWarning(message, checkedIn = false) {
         warningOnly = true;
         element('ticketPage').className = 'warning-only';
         status.className = checkedIn ? 'error checked-warning' : 'error';
         status.textContent = message;
+        element('warningIcon').hidden = false;
+        element('warningAudio').hidden = false;
+        element('warningAudio').disabled = false;
+        element('warningAudioStatus').hidden = false;
+        element('warningAudioStatus').textContent = 'If you do not hear sound, tap Play warning. / 如无声音，请点击播放警告。';
         staffControls();
+        playWarning();
     }
 
     function stateMessage(state, checkedIn) {
@@ -88,8 +123,12 @@
     async function load() {
         clearTimeout(timer);
         warningOnly = false;
+        speechAttempt++;
         element('ticketPage').className = '';
         status.className = '';
+        element('warningIcon').hidden = true;
+        element('warningAudio').hidden = true;
+        element('warningAudioStatus').hidden = true;
         ticket = undefined;
         element('checkIn').hidden = true;
         element('staffSection').hidden = true;
@@ -213,6 +252,7 @@
             staffStatus.textContent = error.message;
         }
     });
+    element('warningAudio').addEventListener('click', playWarning);
     element('refresh').addEventListener('click', load);
     load();
 })();

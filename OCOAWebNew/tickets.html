@@ -13,7 +13,10 @@
     <h1>2027 Chinese New Year Gala / 春节晚会门票</h1>
     <p>January 30, 2027 · 2:00–4:00 PM / 2027年1月30日 下午2:00–4:00</p>
     <p id="sandboxNotice" class="notice" hidden>Sandbox test only. These QR codes do not grant real admission. / 仅供沙盒测试，二维码不能用于真实入场。</p>
+    <img id="warningIcon" src="/assets/ticket-invalid.png" alt="" hidden />
     <p id="status" role="status" aria-live="polite">Loading tickets… / 正在加载门票…</p>
+    <button id="warningAudio" type="button" hidden>Play warning / 播放警告</button>
+    <p id="warningAudioStatus" role="status" aria-live="polite" hidden></p>
     <p id="emailStatus" role="status" aria-live="polite"></p>
     <p id="summary"></p>
     <p>Keep ticket links private. Scanning shows validity; only signed-in staff can mark admission. / 请勿公开门票链接。扫描可查看有效性，仅已登录工作人员可登记入场。</p>
@@ -26,7 +29,7 @@
         <input id="staffPassword" type="password" autocomplete="current-password" minlength="16" maxlength="256" required />
         <button type="submit">Sign in / 登录</button>
       </form>
-      <button id="checkIn" type="button" hidden><span>Mark this ticket admitted</span><span>登记此门票已入场</span></button>
+      <button id="checkIn" type="button" hidden><span>Mark this ticket admitted</span><span>登记此门票已入场</span><img src="/assets/ticket-valid.png" alt="" /></button>
       <form id="emailCorrection" hidden>
         <h3>Correct rejected ticket email / 更正被拒绝的门票邮件</h3>
         <p>For HTTP 403 rejections only. Review every previous attempt in Resend logs first. Never resend an accepted or uncertain delivery. This sends the same tickets, not a new registration. / 仅适用于 HTTP 403 拒绝。请先检查 Resend 中的所有发送记录；不要重发已接收或结果不明的邮件。此操作发送原门票，不会新增登记。</p>

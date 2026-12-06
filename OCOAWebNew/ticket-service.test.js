@@ -467,7 +467,7 @@ test('the Gmail API MIME message contains every independently readable ticket QR
     }
 });
 
-async function singleTicketPage(result, checkInStatus = 200) {
+async function singleTicketPage(result, checkInStatus = 200, speechSynthesis) {
     const elements = {};
     const get = id => elements[id] ||= { hidden: true, value: '', children: [], handlers: {},
         addEventListener(name, handler) { this.handlers[name] = handler; },
@@ -475,6 +475,9 @@ async function singleTicketPage(result, checkInStatus = 200) {
     const context = {
         document: { getElementById: get }, location: { pathname: `/ticket/${token}` }, AbortSignal, console,
         setTimeout: () => 1, clearTimeout: () => {},
+        window: { speechSynthesis, SpeechSynthesisUtterance: class {
+            constructor(text) { this.text = text; }
+        } },
         fetch: async path => {
             if (path === '/api/staff/session') return json({ authenticated: true });
             if (path.endsWith('/check-in')) {
@@ -507,7 +510,31 @@ test('used, blocked, and missing single tickets show only the prominent invalid 
         }
         assert.equal(get('staffSection').hidden, true);
         assert.equal(get('checkIn').hidden, true);
+        assert.equal(get('warningIcon').hidden, false);
+        assert.equal(get('warningAudio').hidden, false);
+        assert.equal(get('warningAudio').disabled, true);
+        assert.match(get('warningAudioStatus').textContent, /not supported/);
     }
+});
+
+test('invalid tickets attempt spoken warnings and offer a retry when autoplay fails', async () => {
+    const utterances = [];
+    let cancellations = 0;
+    const speech = { cancel: () => { cancellations++; }, speak: utterance => { utterances.push(utterance); } };
+    const { get } = await singleTicketPage(
+        { state: 'paid', environment: 'production', checked_in_at: '2027-01-30T19:00:00Z' }, 200, speech);
+    assert.equal(utterances.length, 1);
+    assert.equal(utterances[0].text, 'This ticket has been used or invalid');
+    assert.equal(utterances[0].lang, 'en-US');
+    utterances[0].onerror();
+    assert.match(get('warningAudioStatus').textContent, /Tap Play warning/);
+    get('warningAudio').handlers.click();
+    assert.equal(utterances.length, 2);
+    assert.equal(cancellations, 2);
+    utterances[1].onstart();
+    assert.equal(get('warningAudioStatus').textContent, '');
+    utterances[0].onerror();
+    assert.equal(get('warningAudioStatus').textContent, '');
 });
 
 test('successful admission and duplicate admission races replace valid staff controls with the warning', async () => {
@@ -523,6 +550,8 @@ test('successful admission and duplicate admission races replace valid staff con
         await get('refresh').handlers.click();
         assert.equal(get('ticketPage').className, '');
         assert.match(get('status').textContent, /temporarily unavailable/);
+        assert.equal(get('warningIcon').hidden, true);
+        assert.equal(get('warningAudio').hidden, true);
         assert.equal(get('checkIn').hidden, true);
         assert.equal(get('staffSection').hidden, true);
     }
