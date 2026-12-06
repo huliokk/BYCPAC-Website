@@ -195,6 +195,21 @@ test('a completed payment issues tickets while digital fulfillment keeps its pay
     assert.equal(registration.email_state, 'pending');
 });
 
+test('completed zero-dollar payment notifications preserve the complimentary confirmation identity', async () => {
+    for (const state of ['pending', 'free']) {
+        const { store, registration, confirmations } = fixture();
+        Object.assign(registration, { order_id: 'order-1', expected_cents: 0, state });
+        const p = { ...payment(), amount_money: { amount: 0, currency: 'USD' },
+            total_money: { amount: 0, currency: 'USD' } };
+        const o = { ...order(), total_money: { amount: 0, currency: 'USD' } };
+        const service = new TicketService(config, store, null, async url =>
+            json(url.includes('/payments/') ? { payment: p } : { order: o }));
+        await service.event(event('payment.updated', p.id));
+        assert.deepEqual(confirmations, [[registration.id, 'free', undefined]]);
+        assert.equal(registration.state, 'free');
+    }
+});
+
 test('staff Square status reads authoritative refunds without mutating or exposing booking identities', async () => {
     const { store, registration, confirmations } = fixture();
     Object.assign(registration, { order_id: 'order-1', payment_id: 'payment-1', state: 'paid', email_state: 'accepted' });

@@ -121,7 +121,8 @@ class TicketService {
             !order.metadata || order.metadata.ticket_registration_id !== registration.id) {
             throw new Error('Square order is not payable for this registration.');
         }
-        await this.store.confirm(registration.id, 'paid', payment.id);
+        if (registration.expected_cents === 0) await this.store.confirm(registration.id, 'free');
+        else await this.store.confirm(registration.id, 'paid', payment.id);
     }
 
     async registrationForOrder(orderId, knownOrder) {

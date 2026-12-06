@@ -74,6 +74,8 @@ The booking page `/tickets/{private-token}` shows payment/email state, each indi
 
 Any completed refund, including a partial refund, blocks all tickets for that order pending organizer review. Cancelled orders are also blocked. Late completed-payment notifications cannot reactivate blocked tickets. There is no automatic unblock or historical backfill.
 
+Verified completed $0 payment notifications preserve the complimentary (`free`) confirmation identity, including its null stored payment ID; they must not reclassify an already-issued complimentary booking as paid. All normal order, location, currency, total, and registration checks still apply.
+
 Failed webhook verification logs allowlisted `SQUARE_TICKET_*` codes rather than raw Square responses or private payment data. `SQUARE_TICKET_INVALID_REFUND` indicates that the retrieved refund identity/payment link was invalid; `SQUARE_TICKET_INVALID_COMPLETED_REFUND` indicates an invalid refund amount/currency; payment/order mismatch codes identify failed registration checks. Preserve these checks and investigate the matching Square event before retrying; do not bypass verification or manually unblock tickets.
 
 `SQUARE_TICKET_INVALID_EVENT` and `SQUARE_TICKET_INVALID_RESOURCE` identify rejected event shape/resource identifiers before any Square API lookup. `SQUARE_TICKET_CONFIRMATION_IDENTITY_MISMATCH` identifies a conflicting existing ticket confirmation, not a successful refund. `SQUARE_TICKET_API_FAILURE` indicates an authoritative Square API request failed; its separate HTTP-status log contains no response body.
