@@ -141,7 +141,7 @@ window.initializeTicketCheckout = function (options) {
                 }
                 if (result.remainingTickets === 0) throw new Error('No complimentary tickets remain.');
                 appliedCode = coupon.value.trim();
-                couponStatus.textContent = `Coupon applied. ${result.remainingTickets} complimentary tickets remain; donations are still payable. / 优惠码已生效，剩余 ${result.remainingTickets} 张免费门票，捐款仍需支付。`;
+                couponStatus.textContent = '';
             } catch (exception) {
                 appliedCode = '';
                 console.error('Unable to apply coupon:', exception.name);
@@ -240,6 +240,7 @@ window.initializeTicketCheckout = function (options) {
                     if (!pending.couponCode || pending.donationCents !== 0 || result.amountCents !== 0 ||
                         result.environment !== config.environment || typeof result.orderId !== 'string' || !result.orderId ||
                         !confirmation) throw new Error('Invalid complimentary registration response.');
+                    sessionStorage.removeItem(options.storageKey);
                     completed = true;
                     confirmation.hidden = false;
                     confirmation.textContent = `${config.environment === 'sandbox' ? 'SANDBOX TEST / 沙盒测试: ' : ''}Complimentary registration confirmed: ${pending.adults} adult, ${pending.children} child. Square order: ${result.orderId}. No payment was charged. / 免费登记已确认：成人 ${pending.adults} 张，儿童 ${pending.children} 张。Square 订单号：${result.orderId}。未收取费用。`;
@@ -280,6 +281,17 @@ window.initializeTicketCheckout = function (options) {
     });
 
     async function initialize() {
+        inFlight = true;
+        config = undefined;
+        pending = undefined;
+        completed = false;
+        appliedCode = '';
+        form.reset();
+        if (couponStatus) couponStatus.textContent = '';
+        if (confirmation) confirmation.hidden = true;
+        if (booking) booking.hidden = true;
+        lock(true);
+        update();
         try {
             const settings = await readConfig();
             const saved = sessionStorage.getItem(options.storageKey);
@@ -326,24 +338,48 @@ window.initializeTicketCheckout = function (options) {
                     update();
                     return;
                 }
-                pending = previous.request;
-                if (booking && /^\/tickets\/[0-9a-f]{48}$/.test(previous.registrationPath)) {
+                let confirmed = false;
+                const hasBooking = settings.ticketsEnabled && /^\/tickets\/[0-9a-f]{48}$/.test(previous.registrationPath);
+                if (hasBooking) {
+                    const response = await fetch(previous.registrationPath.replace('/tickets/', '/api/registrations/'),
+                        { signal: AbortSignal.timeout(15000) });
+                    if (!response.ok) throw new Error('Unable to verify previous registration.');
+                    const registration = await response.json();
+                    if (registration.environment !== settings.environment ||
+                        !['pending', 'free', 'paid', 'refund_review', 'cancelled'].includes(registration.state)) {
+                        throw new Error('Invalid previous registration status.');
+                    }
+                    confirmed = ['free', 'paid'].includes(registration.state);
+                }
+                if (confirmed) {
+                    sessionStorage.removeItem(options.storageKey);
+                    form.reset();
+                    appliedCode = '';
+                } else {
+                    pending = previous.request;
+                }
+                if (booking && hasBooking && !confirmed) {
                     booking.href = previous.registrationPath;
                     booking.hidden = false;
                 }
-                lock(true);
             }
             config = settings;
             status.textContent = pending
-                ? 'Resume your previous checkout, or start a new selection. Check Square first if you already paid. / 可以继续上次付款或重新选择；如果已付款，请先检查 Square。'
+                ? 'Resume your previous checkout. Check Square first if you already paid. / 可以继续上次付款；如果已付款，请先检查 Square。'
                 : settings.environment === 'sandbox'
                     ? 'Sandbox test only. No real payment or ticket. / 仅为沙盒测试，不会产生真实付款或出票。'
                     : 'Secure checkout and receipt provided by Square. / Square 提供安全付款服务和付款收据。';
         } catch (exception) {
             console.error('Checkout initialization failed:', exception.name);
             status.textContent = 'Checkout is unavailable. Use the hosted website, enable session storage, or contact the organizer. / 无法付款，请使用托管网站、启用会话存储，或联系主办方。';
+        } finally {
+            inFlight = false;
+            lock(Boolean(pending));
+            update();
         }
-        update();
     }
+    window.addEventListener('pageshow', event => {
+        if (event.persisted) return initialize();
+    });
     return initialize();
 };

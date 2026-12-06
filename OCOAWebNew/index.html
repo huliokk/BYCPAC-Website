@@ -153,10 +153,12 @@
             </label>
           </div>
           <div id="ticketCouponFields" hidden>
-            <label for="ticketCoupon"><span class="lang-en">Coupon code</span><span class="lang-zh">优惠码</span>
-              <input id="ticketCoupon" type="text" maxlength="50" autocomplete="off" />
-            </label>
-            <button class="cta-btn cta-btn--outline" id="ticketApplyCoupon" type="button"><span class="lang-en">Apply coupon</span><span class="lang-zh">使用优惠码</span></button>
+            <div class="ticket-coupon-controls">
+              <label for="ticketCoupon"><span class="lang-en">Coupon code</span><span class="lang-zh">优惠码</span>
+                <input id="ticketCoupon" type="text" maxlength="50" autocomplete="off" />
+              </label>
+              <button class="cta-btn cta-btn--outline" id="ticketApplyCoupon" type="button"><span class="lang-en">Apply coupon</span><span class="lang-zh">使用优惠码</span></button>
+            </div>
             <p id="ticketCouponStatus" role="status" aria-live="polite"></p>
           </div>
           <div class="ticket-quantities" id="ticketRegistrantFields" hidden>
@@ -172,7 +174,6 @@
           <p id="ticketError" class="ticket-validation" role="status" aria-live="polite"></p>
           <p class="ticket-total"><span class="lang-en">Total:</span><span class="lang-zh">总计：</span> <output id="ticketTotalLive" for="ticketAdults ticketChildren ticketDonation">$26.00</output></p>
           <button class="cta-btn" id="ticketPayButton" type="submit" disabled><span class="lang-en">Continue to Square</span><span class="lang-zh">前往 Square 付款</span></button>
-          <button class="cta-btn cta-btn--outline" id="ticketReset" type="button" hidden><span class="lang-en">Start a new selection</span><span class="lang-zh">重新选择</span></button>
         </form>
         <p id="ticketStatus" role="status" aria-live="polite">Checking checkout availability… / 正在检查付款服务…</p>
         <p id="ticketConfirmation" role="status" aria-live="polite" hidden></p>
