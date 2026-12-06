@@ -538,3 +538,33 @@ test('ticket APIs validate signatures, staff auth and origin without admitting v
         await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     }
 });
+
+test('failed signed webhooks expose allowlisted verification codes without private error details', async () => {
+    let message;
+    const service = { event: async () => { throw new Error(message); }, deliverPendingEmails: async () => {} };
+    const server = createServer(config, undefined, {}, service);
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const body = JSON.stringify(event('refund.updated', 'refund-1'));
+    const signature = createHmac('sha256', config.webhookKey).update(config.publicOrigin + '/api/square-webhook')
+        .update(body).digest('base64');
+    const logged = [];
+    const originalError = console.error;
+    console.error = (...args) => logged.push(args);
+    try {
+        for (const [reason, code] of [
+            ['Invalid Square refund.', 'SQUARE_TICKET_INVALID_REFUND'],
+            ['Square checkout total could not be verified.', 'SQUARE_TICKET_ORDER_TOTAL_MISMATCH'],
+            ['private-provider-details', 'Error']
+        ]) {
+            message = reason;
+            const response = await fetch(`http://127.0.0.1:${server.address().port}/api/square-webhook`,
+                { method: 'POST', body, headers: { 'x-square-hmacsha256-signature': signature } });
+            assert.equal(response.status, 502);
+            assert.deepEqual(logged.pop(), ['Square ticket webhook failed:', code]);
+            assert.deepEqual(await response.json(), { error: 'Unable to process Square notification.' });
+        }
+    } finally {
+        console.error = originalError;
+        await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    }
+});

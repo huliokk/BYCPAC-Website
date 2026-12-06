@@ -61,6 +61,21 @@ function loadConfig(env) {
         listenHost: local ? '127.0.0.1' : '0.0.0.0' };
 }
 
+const squareWebhookReasons = new Map([
+    ['Invalid Square payment.', 'SQUARE_TICKET_INVALID_PAYMENT'],
+    ['Square payment does not match the registration.', 'SQUARE_TICKET_PAYMENT_MISMATCH'],
+    ['Invalid Square refund amount.', 'SQUARE_TICKET_INVALID_REFUNDED_AMOUNT'],
+    ['Invalid completed refund.', 'SQUARE_TICKET_INVALID_COMPLETED_REFUND'],
+    ['Invalid Square payment status.', 'SQUARE_TICKET_INVALID_PAYMENT_STATUS'],
+    ['Unexpected Square payment total.', 'SQUARE_TICKET_PAYMENT_TOTAL_MISMATCH'],
+    ['Square order is not payable for this registration.', 'SQUARE_TICKET_ORDER_MISMATCH'],
+    ['Invalid Square order.', 'SQUARE_TICKET_INVALID_ORDER'],
+    ['Square order does not belong to this new ticket registration.', 'SQUARE_TICKET_ORDER_REGISTRATION_MISMATCH'],
+    ['Invalid Square refund.', 'SQUARE_TICKET_INVALID_REFUND'],
+    ['Square checkout total could not be verified.', 'SQUARE_TICKET_ORDER_TOTAL_MISMATCH'],
+    ['Registration order identity changed.', 'SQUARE_TICKET_ORDER_IDENTITY_MISMATCH']
+]);
+
 async function readBody(req, maxBytes) {
     let size = 0;
     const chunks = [];
@@ -144,7 +159,7 @@ function createServer(config, squareFetch = fetch, couponStore, ticketService) {
                 wakeEmails();
                 return;
             } catch (error) {
-                console.error('Square ticket webhook failed:', error.code || error.name);
+                console.error('Square ticket webhook failed:', squareWebhookReasons.get(error.message) || error.code || error.name);
                 return json(error.status || (error instanceof SyntaxError ? 400 : 502), { error: 'Unable to process Square notification.' });
             } finally {
                 inFlight--;
