@@ -7,6 +7,8 @@ a { color: #ffd77d; }
 button, input { font: inherit; border: 1px solid #a28b74; border-radius: 6px; padding: 10px 14px; }
 button { background: #ffd77d; color: #211605; cursor: pointer; margin: 6px 8px 6px 0; }
 button:disabled { cursor: wait; opacity: 0.6; }
+#checkIn { background: #b7e4c7; color: #102a19; border-color: #80b994; font-size: 1.3rem; font-weight: 700; }
+#checkIn span { display: block; }
 input { width: 100%; max-width: 360px; box-sizing: border-box; }
 input[type="checkbox"] { width: auto; margin-right: 8px; }
 label { display: block; margin-bottom: 8px; }
@@ -20,6 +22,9 @@ label { display: block; margin-bottom: 8px; }
 .ticket img { display: block; width: 320px; max-width: 100%; height: auto; margin: 12px auto; }
 .ticket a { display: inline-block; margin: 6px 12px 6px 0; overflow-wrap: anywhere; }
 [hidden] { display: none !important; }
+@media (max-width: 600px) {
+  #checkIn { box-sizing: border-box; width: 100%; margin-right: 0; padding: 12px 8px; font-size: clamp(0.75rem, 5vw, 1.75rem); }
+}
 @media print {
   :root { color-scheme: light; background: white; color: black; }
   main { max-width: none; padding: 0; }

@@ -26,7 +26,7 @@
         <input id="staffPassword" type="password" autocomplete="current-password" minlength="16" maxlength="256" required />
         <button type="submit">Sign in / 登录</button>
       </form>
-      <button id="checkIn" type="button" hidden>Mark this ticket admitted / 登记此门票已入场</button>
+      <button id="checkIn" type="button" hidden><span>Mark this ticket admitted</span><span>登记此门票已入场</span></button>
       <form id="emailCorrection" hidden>
         <h3>Correct rejected ticket email / 更正被拒绝的门票邮件</h3>
         <p>For HTTP 403 rejections only. Review every previous attempt in Resend logs first. Never resend an accepted or uncertain delivery. This sends the same tickets, not a new registration. / 仅适用于 HTTP 403 拒绝。请先检查 Resend 中的所有发送记录；不要重发已接收或结果不明的邮件。此操作发送原门票，不会新增登记。</p>

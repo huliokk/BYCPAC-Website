@@ -155,10 +155,11 @@
           <div id="ticketCouponFields" hidden>
             <div class="ticket-coupon-controls">
               <label for="ticketCoupon"><span class="lang-en">Coupon code</span><span class="lang-zh">优惠码</span>
-                <input id="ticketCoupon" type="text" maxlength="50" autocomplete="off" value="Early Bird" />
+                <input id="ticketCoupon" type="text" maxlength="50" autocomplete="off" value="Early Bird" aria-describedby="ticketCouponHelp" />
               </label>
               <button class="cta-btn cta-btn--outline" id="ticketApplyCoupon" type="button"><span class="lang-en">Apply coupon</span><span class="lang-zh">使用优惠码</span></button>
             </div>
+            <p id="ticketCouponHelp"><span class="lang-en">Early Bird coupon is only valid before Jan 1, 2027 (Eastern Time).</span><span class="lang-zh">早鸟优惠码仅在美国东部时间 2027 年 1 月 1 日之前有效。</span></p>
             <p id="ticketCouponStatus" role="status" aria-live="polite"></p>
           </div>
           <div class="ticket-quantities" id="ticketRegistrantFields" hidden>
@@ -173,7 +174,7 @@
             </label>
           </div>
           <p id="ticketRecordHelp" hidden><span class="lang-en">We save your registration details to manage admission and email your ticket QR codes. Paid tickets are issued only after Square confirms payment. Keep ticket links private.</span><span class="lang-zh">我们保存登记信息用于管理入场并通过邮件发送门票二维码。付费门票仅在 Square 确认付款后生成。请勿公开门票链接。</span></p>
-          <p id="ticketHelp"><span class="lang-en">Select 1–10 tickets. Donation: $0–$500, up to two decimal places. A 5% convenience fee applies to the discounted ticket and donation subtotal.</span><span class="lang-zh">请选择 1–10 张门票。捐款为 $0–$500，最多两位小数。折扣后的门票及捐款小计收取 5% 便利费。</span></p>
+          <p id="ticketHelp"><span class="lang-en">Select 1–10 tickets. Donation: $0–$500, up to two decimal places. A 5% convenience fee applies to the ticket and donation subtotal.</span><span class="lang-zh">请选择 1–10 张门票。捐款为 $0–$500，最多两位小数。门票及捐款小计收取 5% 便利费。</span></p>
           <p id="ticketError" class="ticket-validation" role="status" aria-live="polite"></p>
           <p><span class="lang-en">Convenience fee (5%):</span><span class="lang-zh">便利费（5%）：</span> <output id="ticketFee">—</output></p>
           <p class="ticket-total"><span class="lang-en">Total (including fee):</span><span class="lang-zh">总计（含便利费）：</span> <output id="ticketTotalLive" for="ticketAdults ticketChildren ticketDonation">—</output></p>
