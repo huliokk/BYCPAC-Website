@@ -57,6 +57,8 @@ class TicketStore {
                 ADD COLUMN IF NOT EXISTS email_history JSONB NOT NULL DEFAULT '[]'::jsonb;
             ALTER TABLE gala_ticket_registrations
                 ADD COLUMN IF NOT EXISTS email_provider TEXT CHECK (email_provider IN ('resend','gmail'));
+            ALTER TABLE gala_ticket_registrations
+                ADD COLUMN IF NOT EXISTS pricing_version INTEGER NOT NULL DEFAULT 1;
             UPDATE gala_ticket_registrations SET email_provider = 'resend'
                 WHERE email_provider IS NULL AND email_payload IS NOT NULL`);
     }
@@ -96,10 +98,11 @@ class TicketStore {
             }
             await client.query(`INSERT INTO gala_ticket_registrations
                 (id,campaign,checkout_key,fingerprint,booking_token,adults,children,donation_cents,expected_cents,
-                 coupon_code,registrant_name,registrant_email,email_key)
-                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT (campaign,checkout_key) DO NOTHING`,
+                 coupon_code,registrant_name,registrant_email,email_key,pricing_version)
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT (campaign,checkout_key) DO NOTHING`,
             [randomUUID(), this.campaign, input.idempotencyKey, fingerprint, token(), input.adults, input.children,
-                input.donationCents, expected, input.couponCode || '', input.registrantName, input.registrantEmail, randomUUID()]);
+                input.donationCents, expected, input.couponCode || '', input.registrantName, input.registrantEmail, randomUUID(),
+                input.pricingVersion || 1]);
             const result = await client.query(
                 'SELECT * FROM gala_ticket_registrations WHERE campaign = $1 AND checkout_key = $2 FOR UPDATE',
                 [this.campaign, input.idempotencyKey]);

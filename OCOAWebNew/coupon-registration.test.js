@@ -56,18 +56,18 @@ test('free mixed admission creates and completes a zero-total Square order and r
     await assert.rejects(registerWithCoupon(config, { ...input, adults: 3 }, store, square), /Selection changed/);
 });
 
-test('coupon checkout charges only the unchanged donation and preserves zero-priced ticket quantities', async () => {
+test('coupon checkout adds the convenience fee to the donation and preserves zero-priced tickets', async () => {
     const result = await registerWithCoupon(config, { ...input, donationCents: 1234 }, memoryStore(), async (url, options) => {
         assert.match(url, /payment-links$/);
         const body = JSON.parse(options.body);
-        assert.deepEqual(body.order.line_items.map(item => [item.quantity, item.base_price_money.amount]), [['2', 0], ['3', 0], ['1', 1234]]);
+        assert.deepEqual(body.order.line_items.map(item => [item.quantity, item.base_price_money.amount]), [['2', 0], ['3', 0], ['1', 1234], ['1', 62]]);
         assert.equal(body.checkout_options.allow_tipping, false);
         return new Response(JSON.stringify({
             payment_link: { url: 'https://sandbox.square.link/u/donation', order_id: 'donation-order' },
-            related_resources: { orders: [zeroOrder('donation-order', 'OPEN', 1234)] }
+            related_resources: { orders: [zeroOrder('donation-order', 'OPEN', 1296)] }
         }));
     });
-    assert.equal(result.amountCents, 1234);
+    assert.equal(result.amountCents, 1296);
     assert.equal(result.registered, undefined);
 });
 

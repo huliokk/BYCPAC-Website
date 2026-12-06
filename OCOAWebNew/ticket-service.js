@@ -3,7 +3,8 @@
 const { createHmac, createHash, timingSafeEqual } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const QRCode = require('qrcode');
-const { livePricing, validSelection, amountCents, createPaymentLink, verifyOrder } = require('./ticket-order');
+const { livePricing, legacyPricing, earlyBirdCode, earlyBirdDeadline, pricingForCoupon,
+    validSelection, amountCents, createPaymentLink, verifyOrder } = require('./ticket-order');
 const { couponCode, validContact, normalizeRegistration, registerWithCoupon } = require('./coupon-registration');
 const { couponError } = require('./coupon-store');
 const { createStoredGmailSender } = require('./gmail-oauth');
@@ -49,19 +50,38 @@ class TicketService {
         if (!validSelection(input, livePricing) || !validContact(input)) {
             throw couponError('Enter your name, a valid email, 1–10 tickets, and a donation from $0 to $500.');
         }
-        if (input.couponCode && input.couponCode !== couponCode) throw couponError('This coupon code is not valid.');
+        if (input.couponCode && ![couponCode, earlyBirdCode].includes(input.couponCode)) throw couponError('This coupon code is not valid.');
         const normalized = normalizeRegistration(input);
-        const expected = input.couponCode ? input.donationCents : amountCents(input, livePricing);
+        const existing = await this.store.byCheckoutKey(normalized.idempotencyKey);
+        if (!existing) {
+            if (input.pricingVersion !== 2) throw couponError('Ticket pricing has changed. Reload and review your selection.', 409);
+            if (typeof input.confirmRegistrantEmail !== 'string' ||
+                input.confirmRegistrantEmail.trim() !== normalized.registrantEmail) {
+                throw couponError('Registration email addresses do not match.');
+            }
+            if (input.couponCode === earlyBirdCode && Date.now() >= earlyBirdDeadline) {
+                throw couponError('The Early Bird coupon has expired.');
+            }
+        }
+        const version = existing ? existing.pricing_version || 1 : 2;
+        if (![1, 2].includes(version) || (version === 1 && normalized.couponCode === earlyBirdCode)) {
+            throw new Error('Unsupported registration pricing version.');
+        }
+        const pricing = pricingForCoupon(normalized.couponCode, version === 1 ? legacyPricing : livePricing);
+        const expected = amountCents(normalized, pricing);
         let registration = await this.store.begin(normalized, expected);
+        if ((registration.pricing_version || 1) !== version || registration.expected_cents !== expected) {
+            throw new Error('Registration pricing changed.');
+        }
         const registrationPath = `/tickets/${registration.booking_token}`;
         if (!registration.order_id || (registration.state === 'pending' && !registration.checkout_url)) {
             const details = { redirectUrl: this.config.publicOrigin + registrationPath,
                 metadata: { ticket_registration_id: registration.id,
                     registrant_name: normalized.registrantName, registrant_email: normalized.registrantEmail },
                 note: `Registrant: ${normalized.registrantName}; email: ${normalized.registrantEmail}` };
-            const result = normalized.couponCode
-                ? await registerWithCoupon(this.config, normalized, this.couponStore, this.squareFetch, details)
-                : await createPaymentLink(this.config, normalized, livePricing, this.squareFetch, details);
+            const result = normalized.couponCode === couponCode
+                ? await registerWithCoupon(this.config, normalized, this.couponStore, this.squareFetch, details, pricing)
+                : await createPaymentLink(this.config, normalized, pricing, this.squareFetch, details);
             await this.store.attachOrder(registration.id, result);
             if (result.registered === true) await this.store.confirm(registration.id, 'free');
             registration = await this.store.byId(registration.id);

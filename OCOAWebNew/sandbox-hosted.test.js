@@ -81,7 +81,9 @@ test('shows total, validates input and retries uncertain creation with the same 
     const adults = input('2');
     const children = input('3');
     const donation = input('5.25');
-    const form = { addEventListener(event, handler) { this.submit = handler; } };
+    const form = { addEventListener(event, handler) { this.submit = handler; }, reset() {
+        adults.value = '2'; children.value = '3'; donation.value = '5.25';
+    } };
     const button = {};
     const status = {};
     const error = {};
@@ -93,7 +95,7 @@ test('shows total, validates input and retries uncertain creation with the same 
     const stored = new Map();
     const context = {
         document: { getElementById: id => elements[id] },
-        window: { location: { assign: url => { redirected = url; } } },
+        window: { addEventListener() {}, location: { assign: url => { redirected = url; } } },
         crypto: { randomUUID: () => key }, URL, console, AbortSignal,
         sessionStorage: { getItem: name => stored.get(name) || null,
             setItem: (name, value) => stored.set(name, value), removeItem: name => stored.delete(name) },

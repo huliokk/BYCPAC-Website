@@ -142,10 +142,10 @@
         <p><span class="lang-en">Choose your tickets and optional donation. Square collects buyer contact details and provides your payment receipt.</span><span class="lang-zh">请选择门票和自愿捐款金额。Square 将收集买家联系方式并提供付款收据。</span></p>
         <form id="ticketForm">
           <div class="ticket-quantities">
-            <label for="ticketAdults"><span class="lang-en">Adults · $26 each</span><span class="lang-zh">成人 · 每张 $26</span>
+            <label for="ticketAdults"><span class="lang-en">Adults · $30 each</span><span class="lang-zh">成人 · 每张 $30</span>
               <input id="ticketAdults" type="number" min="0" max="10" step="1" value="1" required />
             </label>
-            <label for="ticketChildren"><span class="lang-en">Children · $16 each</span><span class="lang-zh">儿童 · 每张 $16</span>
+            <label for="ticketChildren"><span class="lang-en">Children · $20 each</span><span class="lang-zh">儿童 · 每张 $20</span>
               <input id="ticketChildren" type="number" min="0" max="10" step="1" value="0" required />
             </label>
             <label for="ticketDonation"><span class="lang-en">Optional donation · USD</span><span class="lang-zh">自愿捐款 · 美元</span>
@@ -155,7 +155,7 @@
           <div id="ticketCouponFields" hidden>
             <div class="ticket-coupon-controls">
               <label for="ticketCoupon"><span class="lang-en">Coupon code</span><span class="lang-zh">优惠码</span>
-                <input id="ticketCoupon" type="text" maxlength="50" autocomplete="off" />
+                <input id="ticketCoupon" type="text" maxlength="50" autocomplete="off" value="Early Bird" />
               </label>
               <button class="cta-btn cta-btn--outline" id="ticketApplyCoupon" type="button"><span class="lang-en">Apply coupon</span><span class="lang-zh">使用优惠码</span></button>
             </div>
@@ -168,11 +168,15 @@
             <label for="ticketRegistrantEmail"><span class="lang-en">Registration email</span><span class="lang-zh">登记邮箱</span>
               <input id="ticketRegistrantEmail" type="email" maxlength="254" autocomplete="email" />
             </label>
+            <label for="ticketConfirmRegistrantEmail"><span class="lang-en">Confirm registration email</span><span class="lang-zh">确认登记邮箱</span>
+              <input id="ticketConfirmRegistrantEmail" type="email" maxlength="254" autocomplete="off" />
+            </label>
           </div>
           <p id="ticketRecordHelp" hidden><span class="lang-en">We save your registration details to manage admission and email your ticket QR codes. Paid tickets are issued only after Square confirms payment. Keep ticket links private.</span><span class="lang-zh">我们保存登记信息用于管理入场并通过邮件发送门票二维码。付费门票仅在 Square 确认付款后生成。请勿公开门票链接。</span></p>
-          <p id="ticketHelp"><span class="lang-en">Select 1–10 tickets. Donation: $0–$500, up to two decimal places. No extra charges are added.</span><span class="lang-zh">请选择 1–10 张门票。捐款为 $0–$500，最多两位小数。不另加费用。</span></p>
+          <p id="ticketHelp"><span class="lang-en">Select 1–10 tickets. Donation: $0–$500, up to two decimal places. A 5% convenience fee applies to the discounted ticket and donation subtotal.</span><span class="lang-zh">请选择 1–10 张门票。捐款为 $0–$500，最多两位小数。折扣后的门票及捐款小计收取 5% 便利费。</span></p>
           <p id="ticketError" class="ticket-validation" role="status" aria-live="polite"></p>
-          <p class="ticket-total"><span class="lang-en">Total:</span><span class="lang-zh">总计：</span> <output id="ticketTotalLive" for="ticketAdults ticketChildren ticketDonation">$26.00</output></p>
+          <p><span class="lang-en">Convenience fee (5%):</span><span class="lang-zh">便利费（5%）：</span> <output id="ticketFee">—</output></p>
+          <p class="ticket-total"><span class="lang-en">Total (including fee):</span><span class="lang-zh">总计（含便利费）：</span> <output id="ticketTotalLive" for="ticketAdults ticketChildren ticketDonation">—</output></p>
           <button class="cta-btn" id="ticketPayButton" type="submit" disabled><span class="lang-en">Continue to Square</span><span class="lang-zh">前往 Square 付款</span></button>
         </form>
         <p id="ticketStatus" role="status" aria-live="polite">Checking checkout availability… / 正在检查付款服务…</p>

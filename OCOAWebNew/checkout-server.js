@@ -3,7 +3,7 @@
 const http = require('node:http');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { livePricing, validSelection, createPaymentLink } = require('./ticket-order');
+const { livePricing, earlyBirdPricing, earlyBirdCode, earlyBirdDeadline, pricingForCoupon, validSelection, createPaymentLink } = require('./ticket-order');
 const { CouponStore } = require('./coupon-store');
 const { couponCode, registerWithCoupon } = require('./coupon-registration');
 const { TicketStore } = require('./ticket-store');
@@ -132,7 +132,9 @@ function createServer(config, squareFetch = fetch, couponStore, ticketService) {
         if (ticketPage || ticketApi || bookingApi) res.setHeader('Referrer-Policy', 'no-referrer');
         if (req.method === 'GET' && url.pathname === '/health') return json(200, { status: 'ok' });
         if (req.method === 'GET' && url.pathname === '/api/checkout-config') {
-            return json(200, { ticketPricingVersion: 1, ...livePricing, environment: config.environment,
+            return json(200, { ticketPricingVersion: 2, ...livePricing, earlyBirdCode, earlyBirdDeadline,
+                earlyBirdAdultCents: earlyBirdPricing.adultCents, earlyBirdChildCents: earlyBirdPricing.childCents,
+                environment: config.environment,
                 ...(couponStore ? { couponEnabled: true } : {}),
                 ...(ticketService ? { ticketsEnabled: true, ticketEmailProvider: config.emailProvider } : {}) });
         }
@@ -228,6 +230,10 @@ function createServer(config, squareFetch = fetch, couponStore, ticketService) {
                 }
             }
             if (url.pathname === '/api/coupon-check') {
+                if (input && input.couponCode === earlyBirdCode) {
+                    if (Date.now() >= earlyBirdDeadline) return json(400, { error: 'The Early Bird coupon has expired.', rejected: true });
+                    return json(200, { valid: true, kind: 'earlyBird' });
+                }
                 if (!couponStore) return json(503, { error: 'Coupons are not available. Contact the organizer.', rejected: true });
                 if (!input || input.couponCode !== couponCode) {
                     return json(400, { error: 'This coupon code is not valid.', rejected: true });
@@ -245,9 +251,18 @@ function createServer(config, squareFetch = fetch, couponStore, ticketService) {
             }
             inFlight++;
             try {
-                const result = ticketService ? await ticketService.checkout(input) : input.couponCode !== undefined && input.couponCode !== ''
-                    ? await registerWithCoupon(config, input, couponStore, squareFetch)
-                    : await createPaymentLink(config, input, livePricing, squareFetch);
+                if (!ticketService && input.pricingVersion !== 2) throw Object.assign(new Error('Ticket pricing has changed. Reload and review your selection.'), { status: 409, rejected: true });
+                if (!ticketService && input.couponCode && ![couponCode, earlyBirdCode].includes(input.couponCode)) throw Object.assign(new Error('This coupon code is not valid.'), { status: 400, rejected: true });
+                if (!ticketService && input.couponCode === earlyBirdCode && Date.now() >= earlyBirdDeadline) throw Object.assign(new Error('The Early Bird coupon has expired.'), { status: 400, rejected: true });
+                if (!ticketService && input.couponCode === couponCode &&
+                    (typeof input.confirmRegistrantEmail !== 'string' || typeof input.registrantEmail !== 'string' ||
+                     input.confirmRegistrantEmail.trim() !== input.registrantEmail.trim())) {
+                    throw Object.assign(new Error('Registration email addresses do not match.'), { status: 400, rejected: true });
+                }
+                const pricing = pricingForCoupon(input.couponCode);
+                const result = ticketService ? await ticketService.checkout(input) : input.couponCode === couponCode
+                    ? await registerWithCoupon(config, input, couponStore, squareFetch, {}, pricing)
+                    : await createPaymentLink(config, input, pricing, squareFetch);
                 json(200, result);
                 wakeEmails();
                 return;

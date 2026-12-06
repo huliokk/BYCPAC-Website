@@ -1,7 +1,22 @@
 'use strict';
 
-const livePricing = Object.freeze({ adultCents: 2600, childCents: 1600, maxTickets: 10, maxDonationCents: 50000 });
-const sandboxPricing = Object.freeze({ ...livePricing, adultCents: 2500, childCents: 1500 });
+const legacyPricing = Object.freeze({ adultCents: 2600, childCents: 1600, maxTickets: 10, maxDonationCents: 50000 });
+const livePricing = Object.freeze({ ...legacyPricing, adultCents: 3000, childCents: 2000, feePercent: 5 });
+const earlyBirdPricing = Object.freeze({ ...livePricing, adultCents: 2500, childCents: 1500 });
+const sandboxPricing = Object.freeze({ ...legacyPricing, adultCents: 2500, childCents: 1500 });
+const earlyBirdCode = 'Early Bird';
+const earlyBirdDeadline = Date.parse('2027-01-01T05:00:00Z');
+
+function pricingForCoupon(code, pricing = livePricing) {
+    if (code === 'GalaFreeAdmission') return { ...pricing, adultCents: 0, childCents: 0 };
+    if (code === earlyBirdCode) return earlyBirdPricing;
+    return pricing;
+}
+
+function feeCents(input, pricing) {
+    const subtotal = input.adults * pricing.adultCents + input.children * pricing.childCents + input.donationCents;
+    return pricing.feePercent ? Math.round(subtotal * pricing.feePercent / 100) : 0;
+}
 
 function validSelection(input, pricing) {
     return input && Number.isSafeInteger(input.adults) && Number.isSafeInteger(input.children) &&
@@ -14,7 +29,7 @@ function validSelection(input, pricing) {
 }
 
 function amountCents(input, pricing) {
-    return input.adults * pricing.adultCents + input.children * pricing.childCents + input.donationCents;
+    return input.adults * pricing.adultCents + input.children * pricing.childCents + input.donationCents + feeCents(input, pricing);
 }
 
 function checkoutError(message, rejected = false) {
@@ -28,9 +43,11 @@ function buildOrder(config, input, pricing, details = {}) {
     if (input.adults) lineItems.push({ name: '2027 Gala - Adult ticket', quantity: String(input.adults), base_price_money: { amount: pricing.adultCents, currency: 'USD' } });
     if (input.children) lineItems.push({ name: '2027 Gala - Child ticket', quantity: String(input.children), base_price_money: { amount: pricing.childCents, currency: 'USD' } });
     if (input.donationCents) lineItems.push({ name: 'Optional donation', quantity: '1', base_price_money: { amount: input.donationCents, currency: 'USD' } });
+    const fee = feeCents(input, pricing);
+    if (fee) lineItems.push({ name: 'Convenience fee (5%)', quantity: '1', base_price_money: { amount: fee, currency: 'USD' } });
     if (details.note) {
         for (const item of lineItems) {
-            if (item.name !== 'Optional donation') item.note = details.note;
+            if (item.name !== 'Optional donation' && item.name !== 'Convenience fee (5%)') item.note = details.note;
         }
     }
     return { location_id: config.locationId, reference_id: input.idempotencyKey, line_items: lineItems,
@@ -86,4 +103,5 @@ async function createPaymentLink(config, input, pricing, squareFetch = fetch, de
     return { url: url.href, orderId: link.order_id, amountCents: total, environment: config.environment };
 }
 
-module.exports = { livePricing, sandboxPricing, validSelection, amountCents, createPaymentLink, buildOrder, verifyOrder };
+module.exports = { livePricing, legacyPricing, sandboxPricing, earlyBirdPricing, earlyBirdCode, earlyBirdDeadline,
+    pricingForCoupon, validSelection, amountCents, createPaymentLink, buildOrder, verifyOrder };

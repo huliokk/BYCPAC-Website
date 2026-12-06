@@ -18,6 +18,8 @@ window.initializeTicketCheckout = function (options) {
     const registrantFields = element('RegistrantFields');
     const registrantName = element('RegistrantName');
     const registrantEmail = element('RegistrantEmail');
+    const confirmRegistrantEmail = element('ConfirmRegistrantEmail');
+    const fee = element('Fee');
     const confirmation = element('Confirmation');
     const booking = element('Booking');
     const recordHelp = element('RecordHelp');
@@ -41,36 +43,53 @@ window.initializeTicketCheckout = function (options) {
         return { adults: adultCount, children: childCount, donationCents,
             ...(appliedCode ? { couponCode: appliedCode } : {}),
             ...(appliedCode || (config && config.ticketsEnabled) ? { registrantName: registrantName.value.trim(),
-                registrantEmail: registrantEmail.value.trim() } : {}) };
+                registrantEmail: registrantEmail.value.trim(),
+                ...(confirmRegistrantEmail ? { confirmRegistrantEmail: confirmRegistrantEmail.value.trim() } : {}) } : {}),
+            ...(config && config.ticketPricingVersion === 2 ? { pricingVersion: 2 } : {}) };
+    }
+
+    function subtotal(current) {
+        const adult = current.couponCode === 'GalaFreeAdmission' ? 0 : current.couponCode === 'Early Bird'
+            ? config.earlyBirdAdultCents : config.adultCents;
+        const child = current.couponCode === 'GalaFreeAdmission' ? 0 : current.couponCode === 'Early Bird'
+            ? config.earlyBirdChildCents : config.childCents;
+        return current.adults * adult + current.children * child + current.donationCents;
     }
 
     function amount(current) {
-        return (current.couponCode ? 0 : current.adults * config.adultCents + current.children * config.childCents) + current.donationCents;
+        const base = subtotal(current);
+        return base + Math.round(base * (config.feePercent || 0) / 100);
     }
 
     function contactValid(current) {
         return !(current.couponCode || (config && config.ticketsEnabled)) || (current.registrantName.length >= 1 && current.registrantName.length <= 100 &&
             !/[\x00-\x1f\x7f]/.test(current.registrantName) && current.registrantEmail.length <= 254 &&
-            /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(current.registrantEmail));
+            /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(current.registrantEmail) &&
+            (!confirmRegistrantEmail || current.confirmRegistrantEmail === current.registrantEmail));
     }
 
     function update() {
         const current = selection();
         total.textContent = config && current ? `$${(amount(current) / 100).toFixed(2)}` : '—';
+        if (fee) {
+            const charge = config && current ? Math.round(subtotal(current) * (config.feePercent || 0) / 100) : 0;
+            fee.textContent = config && current ? `$${(charge / 100).toFixed(2)}` : '—';
+        }
         error.textContent = current ? '' : 'Select 1–10 tickets and a donation from $0 to $500 with at most two decimal places. / 请选择 1–10 张门票，捐款为 $0–$500，最多两位小数。';
         if (current && !contactValid(current)) {
-            error.textContent = 'Enter your name and a valid email for registration. / 请填写登记姓名和有效邮箱。';
+            error.textContent = 'Enter your name and matching valid email addresses for registration. / 请填写登记姓名和一致的有效邮箱。';
         }
         button.disabled = !config || !current || !contactValid(current) || inFlight || completed;
         if (coupon) {
-            couponFields.hidden = !config || config.couponEnabled !== true;
+            couponFields.hidden = !config || (config.ticketPricingVersion !== 2 && config.couponEnabled !== true);
             const contactRequired = Boolean(appliedCode || (config && config.ticketsEnabled));
             registrantFields.hidden = !contactRequired;
             registrantName.required = contactRequired;
             registrantEmail.required = contactRequired;
+            if (confirmRegistrantEmail) confirmRegistrantEmail.required = contactRequired;
             if (recordHelp) recordHelp.hidden = !config || !config.ticketsEnabled;
             applyCoupon.disabled = inFlight || Boolean(pending) || !coupon.value.trim();
-            button.innerHTML = appliedCode && current && current.donationCents === 0
+            button.innerHTML = appliedCode === 'GalaFreeAdmission' && current && current.donationCents === 0
                 ? '<span class="lang-en">Confirm free registration</span><span class="lang-zh">确认免费登记</span>'
                 : '<span class="lang-en">Continue to Square</span><span class="lang-zh">前往 Square 付款</span>';
         }
@@ -88,6 +107,7 @@ window.initializeTicketCheckout = function (options) {
             coupon.disabled = locked;
             registrantName.disabled = locked;
             registrantEmail.disabled = locked;
+            if (confirmRegistrantEmail) confirmRegistrantEmail.disabled = locked;
         }
     }
 
@@ -95,9 +115,12 @@ window.initializeTicketCheckout = function (options) {
         const response = await fetch(options.configEndpoint, { signal: AbortSignal.timeout(15000) });
         if (!response.ok) throw new Error('Checkout server is unavailable.');
         const settings = await response.json();
-        if (settings.ticketPricingVersion !== 1 || !['production', 'sandbox'].includes(settings.environment) ||
+        if (![1, 2].includes(settings.ticketPricingVersion) || !['production', 'sandbox'].includes(settings.environment) ||
             settings.adultCents !== options.adultCents || settings.childCents !== options.childCents ||
-            settings.maxTickets !== 10 || settings.maxDonationCents !== 50000) {
+            settings.maxTickets !== 10 || settings.maxDonationCents !== 50000 ||
+            (settings.ticketPricingVersion === 2 && (settings.feePercent !== 5 ||
+                settings.earlyBirdCode !== 'Early Bird' || settings.earlyBirdAdultCents !== 2500 ||
+                settings.earlyBirdChildCents !== 1500 || settings.earlyBirdDeadline !== 1798779600000))) {
             throw new Error('Checkout pricing or environment is invalid.');
         }
         return settings;
@@ -118,14 +141,15 @@ window.initializeTicketCheckout = function (options) {
 
     [adults, children, donation].forEach(input => input.addEventListener('input', update));
     if (coupon) {
-        [registrantName, registrantEmail].forEach(input => input.addEventListener('input', update));
+        [registrantName, registrantEmail, confirmRegistrantEmail].filter(Boolean).forEach(input => input.addEventListener('input', update));
         coupon.addEventListener('input', () => {
             appliedCode = '';
             couponStatus.textContent = '';
             update();
         });
         applyCoupon.addEventListener('click', async () => {
-            if (inFlight || pending || !config || config.couponEnabled !== true) return;
+            if (inFlight || pending || !config ||
+                (coupon.value.trim() !== 'Early Bird' && config.couponEnabled !== true)) return;
             inFlight = true;
             lock(true);
             update();
@@ -135,11 +159,12 @@ window.initializeTicketCheckout = function (options) {
                     body: JSON.stringify({ couponCode: coupon.value.trim() }), signal: AbortSignal.timeout(15000)
                 });
                 const result = await response.json();
-                if (!response.ok || result.valid !== true || !Number.isInteger(result.remainingTickets) ||
-                    result.remainingTickets < 0 || result.remainingTickets > 100) {
+                if (!response.ok || result.valid !== true || (coupon.value.trim() === 'Early Bird'
+                    ? result.kind !== 'earlyBird'
+                    : !Number.isInteger(result.remainingTickets) || result.remainingTickets < 0 || result.remainingTickets > 100)) {
                     throw new Error(response.ok ? 'Invalid coupon response.' : result.error || 'Unable to check coupon.');
                 }
-                if (result.remainingTickets === 0) throw new Error('No complimentary tickets remain.');
+                if (coupon.value.trim() !== 'Early Bird' && result.remainingTickets === 0) throw new Error('No complimentary tickets remain.');
                 appliedCode = coupon.value.trim();
                 couponStatus.textContent = '';
             } catch (exception) {
@@ -191,10 +216,10 @@ window.initializeTicketCheckout = function (options) {
                 status.textContent = 'Ticket registration has changed. Check Square for any previous payment, then review your details before starting a new registration. / 门票登记方式已更新，请先检查 Square 中之前的付款，再核对信息后重新登记。';
                 return;
             }
-            if (current.couponCode && settings.couponEnabled !== true) {
+            if (current.couponCode && current.couponCode !== 'Early Bird' && settings.couponEnabled !== true) {
                 throw new Error('Coupon registration is unavailable.');
             }
-            config = settings;
+            if (!pending || config.ticketPricingVersion === settings.ticketPricingVersion) config = settings;
             stage = 'storage';
             if (!pending) {
                 const request = { ...current, idempotencyKey: crypto.randomUUID() };
@@ -203,14 +228,14 @@ window.initializeTicketCheckout = function (options) {
             }
             lock(true);
             stage = 'request';
-            status.textContent = pending.couponCode && pending.donationCents === 0
+            status.textContent = pending.couponCode === 'GalaFreeAdmission' && pending.donationCents === 0
                 ? 'Recording complimentary registration in Square… / 正在 Square 中记录免费登记…'
                 : 'Creating Square checkout… / 正在创建 Square 付款页面…';
             const response = await fetch(options.paymentEndpoint, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(pending),
-                signal: AbortSignal.timeout(pending.couponCode && pending.donationCents === 0 ? 45000 : 25000)
+                signal: AbortSignal.timeout(pending.couponCode === 'GalaFreeAdmission' && pending.donationCents === 0 ? 45000 : 25000)
             });
             const result = await response.json();
             if (response.ok) {
@@ -247,7 +272,7 @@ window.initializeTicketCheckout = function (options) {
                     status.textContent = 'Registration saved in Square. Save your order number; no payment receipt email is promised for a free order. / 登记已保存在 Square，请保存订单号；免费订单不保证发送付款收据邮件。';
                     return;
                 }
-                if (pending.couponCode && pending.donationCents === 0) {
+                if (pending.couponCode === 'GalaFreeAdmission' && pending.donationCents === 0) {
                     throw new Error('Square did not confirm complimentary registration.');
                 }
                 const url = new URL(result.url);
@@ -262,7 +287,13 @@ window.initializeTicketCheckout = function (options) {
                 sessionStorage.removeItem(options.storageKey);
                 pending = undefined;
                 lock(false);
-                status.textContent = `${result.error || 'Checkout was rejected. Contact the organizer or try again later.'} / 请求被拒绝，请检查选择或联系主办方。`;
+                if (config.ticketPricingVersion !== settings.ticketPricingVersion) {
+                    config = settings;
+                    appliedCode = '';
+                    status.textContent = 'Previous checkout could not be resumed. Review the updated prices before continuing. / 无法继续之前的付款，请先核对更新后的价格。';
+                } else {
+                    status.textContent = `${result.error || 'Checkout was rejected. Contact the organizer or try again later.'} / 请求被拒绝，请检查选择或联系主办方。`;
+                }
             } else {
                 status.textContent = 'Checkout creation could not be confirmed. Wait a minute, then retry this same selection. / 无法确认付款页面是否创建，请等候一分钟后重试当前选择。';
             }
@@ -297,9 +328,12 @@ window.initializeTicketCheckout = function (options) {
             const saved = sessionStorage.getItem(options.storageKey);
             if (saved) {
                 const previous = JSON.parse(saved);
+                const legacy = previous.config && previous.config.ticketPricingVersion === 1 &&
+                    settings.ticketPricingVersion === 2 && previous.config.adultCents === 2600 &&
+                    previous.config.childCents === 1600;
                 if (!previous.request || !previous.config ||
                     !['production', 'sandbox'].includes(previous.config.environment) ||
-                    previous.config.adultCents !== settings.adultCents || previous.config.childCents !== settings.childCents ||
+                    (!legacy && (previous.config.adultCents !== settings.adultCents || previous.config.childCents !== settings.childCents)) ||
                     typeof previous.request.idempotencyKey !== 'string' ||
                     !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(previous.request.idempotencyKey) ||
                     !Number.isSafeInteger(previous.request.adults) || !Number.isSafeInteger(previous.request.children) ||
@@ -315,9 +349,11 @@ window.initializeTicketCheckout = function (options) {
                     }
                     registrantName.value = previous.request.registrantName;
                     registrantEmail.value = previous.request.registrantEmail;
+                    if (confirmRegistrantEmail) confirmRegistrantEmail.value = previous.request.registrantEmail;
                 }
                 if (previous.request.couponCode) {
-                    if (!coupon || settings.couponEnabled !== true || typeof previous.request.couponCode !== 'string' ||
+                    if (!coupon || (previous.request.couponCode !== 'Early Bird' && settings.couponEnabled !== true) ||
+                        typeof previous.request.couponCode !== 'string' ||
                         typeof previous.request.registrantName !== 'string' || typeof previous.request.registrantEmail !== 'string') {
                         throw new Error('Stored coupon registration is incompatible.');
                     }
@@ -325,6 +361,7 @@ window.initializeTicketCheckout = function (options) {
                     coupon.value = appliedCode;
                     registrantName.value = previous.request.registrantName;
                     registrantEmail.value = previous.request.registrantEmail;
+                    if (confirmRegistrantEmail) confirmRegistrantEmail.value = previous.request.registrantEmail;
                 }
                 if (!selection()) throw new Error('Stored selection is invalid.');
                 if (Boolean(previous.config.ticketsEnabled) !== Boolean(settings.ticketsEnabled)) {
@@ -362,8 +399,9 @@ window.initializeTicketCheckout = function (options) {
                     booking.href = previous.registrationPath;
                     booking.hidden = false;
                 }
+                config = pending && legacy ? previous.config : settings;
             }
-            config = settings;
+            if (!config) config = settings;
             status.textContent = pending
                 ? 'Resume your previous checkout. Check Square first if you already paid. / 可以继续上次付款；如果已付款，请先检查 Square。'
                 : settings.environment === 'sandbox'
@@ -371,7 +409,7 @@ window.initializeTicketCheckout = function (options) {
                     : 'Secure checkout and receipt provided by Square. / Square 提供安全付款服务和付款收据。';
         } catch (exception) {
             console.error('Checkout initialization failed:', exception.name);
-            status.textContent = 'Checkout is unavailable. Use the hosted website, enable session storage, or contact the organizer. / 无法付款，请使用托管网站、启用会话存储，或联系主办方。';
+            status.textContent = 'Checkout is unavailable. If you have an earlier checkout, check its registration or contact the organizer before starting again. / 无法付款。如果您有之前的订单，请先检查登记或联系主办方。';
         } finally {
             inFlight = false;
             lock(Boolean(pending));

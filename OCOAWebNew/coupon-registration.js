@@ -56,7 +56,7 @@ async function createFreeOrder(config, input, details, squareFetch) {
     return { registered: true, orderId: order.id, amountCents: 0, environment: config.environment };
 }
 
-async function registerWithCoupon(config, input, store, squareFetch = fetch, checkoutDetails = {}) {
+async function registerWithCoupon(config, input, store, squareFetch = fetch, checkoutDetails = {}, pricing = freePricing) {
     if (input.couponCode !== couponCode) throw couponError('This coupon code is not valid.');
     if (!validContact(input)) throw couponError('Enter your name and a valid email address for complimentary registration.');
     if (!store) throw couponError('Complimentary registration is not available. Contact the organizer.', 503);
@@ -74,7 +74,7 @@ async function registerWithCoupon(config, input, store, squareFetch = fetch, che
     // A reservation is retained even if Square times out: the order may already exist.
     try {
         const result = input.donationCents
-            ? await createPaymentLink(config, normalized, freePricing, squareFetch, details)
+            ? await createPaymentLink(config, normalized, pricing, squareFetch, details)
             : await createFreeOrder(config, normalized, details, squareFetch);
         await store.save(campaign, normalized.idempotencyKey, result);
         return result;

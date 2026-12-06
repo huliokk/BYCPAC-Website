@@ -23,6 +23,7 @@ test('PostgreSQL persists unique confirmed tickets, atomic admission and leased 
                 registrantName: 'Database QR Test', registrantEmail: 'db-test@example.com' };
             const rows = await Promise.all(Array.from({ length: 6 }, (_, index) => stores[index % 2].begin(input, 8034)));
             const row = rows[0];
+            assert.equal(row.pricing_version, 1);
             assert.equal(new Set(rows.map(record => record.id)).size, 1);
             assert.equal(new Set(rows.map(record => record.booking_token)).size, 1);
             assert.equal(row.registrant_name, input.registrantName);
@@ -40,6 +41,8 @@ test('PostgreSQL persists unique confirmed tickets, atomic admission and leased 
             assert.equal(new Set(tickets.map(item => item.token)).size, 3);
             assert.ok(tickets.every(item => /^[0-9a-f]{48}$/.test(item.token)));
             assert.equal((await stores[0].booking(row.booking_token)).registrant_email, undefined);
+            const priced = await stores[0].begin({ ...input, pricingVersion: 2, idempotencyKey: randomUUID() }, 9696);
+            assert.equal((await stores[1].byId(priced.id)).pricing_version, 2);
             const otherCampaign = new TicketStore(pools[1].pool, `${campaign}:other-environment`);
             assert.equal(await otherCampaign.byId(row.id), null);
             assert.equal(await otherCampaign.byOrder('test-order'), null);

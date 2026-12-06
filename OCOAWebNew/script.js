@@ -44,7 +44,7 @@ if ((location.hostname === 'localhost' || location.hostname === '127.0.0.1') && 
         prefix: 'ticket', formId: 'ticketForm', totalId: 'ticketTotalLive',
         configEndpoint: '/api/checkout-config', paymentEndpoint: '/api/payment-link',
         couponEndpoint: '/api/coupon-check',
-        adultCents: 2600, childCents: 1600, storageKey: 'ocoa-ticket-checkout'
+        adultCents: 3000, childCents: 2000, storageKey: 'ocoa-ticket-checkout'
     });
 }
 

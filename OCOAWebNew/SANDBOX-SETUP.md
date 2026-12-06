@@ -2,7 +2,7 @@
 
 ## Production deployment (Render)
 
-The deployable server is `checkout-server.js` (`npm start`), not `sandbox-server.js`. The public registration form uses $26/adult and $16/child, 1-10 tickets per order, and an optional donation of $0-$500. No extra charges are added. With QR tickets disabled (the default), buyer contact information, paid orders, and receipts remain in Square; the website does not issue separate tickets or save an attendee database. A created checkout link is not proof of payment. Use completed payments in Square to confirm admission. QR tickets are opt-in in both sandbox and production; complete the ticket rollout below before enabling them for live sales.
+The deployable server is `checkout-server.js` (`npm start`), not `sandbox-server.js`. The public registration form uses $30/adult and $20/child before discounts, 1-10 tickets per order, and an optional donation of $0-$500. A 5% convenience fee applies to the discounted ticket and donation subtotal. With QR tickets disabled (the default), buyer contact information, paid orders, and receipts remain in Square; the website does not issue separate tickets or save an attendee database. A created checkout link is not proof of payment. Use completed payments in Square to confirm admission. QR tickets are opt-in in both sandbox and production; complete the ticket rollout below before enabling them for live sales.
 
 Host the entire `OCOAWebNew` website and backend together on one Render Web Service. GitHub Pages alone cannot run this checkout.
 
@@ -24,6 +24,8 @@ Host the entire `OCOAWebNew` website and backend together on one Render Web Serv
 For a custom domain, configure it on Render and update `PUBLIC_BASE_URL` to that HTTPS origin. Choose one canonical address for checkout and redirect alternate domains to it; cross-origin checkout requests are rejected.
 
 Checkout requests are limited to 60 per minute and 5 concurrent Square calls per server process. For larger events, review limits and add platform-level abuse protection. There is no event-capacity or reserved-seat tracking. Square receipts are payment receipts, not charitable tax receipts.
+
+Ticket prices are $30 per adult and $20 per child. The prefilled `Early Bird` code is applied only on request, reducing prices to $25 and $15 respectively before January 1, 2027 at midnight Eastern Time (05:00 UTC). The server enforces expiry. An accepted existing checkout keeps its original pricing when retried; new requests using old pricing are rejected. Email confirmation must match before a new ticket registration. A separate 5% convenience fee, rounded to the nearest cent, applies to the discounted ticket subtotal plus donation and is included as a Square line item. A $0 complimentary registration has no fee; donations on complimentary registrations incur the fee.
 
 ### Limited complimentary admission
 

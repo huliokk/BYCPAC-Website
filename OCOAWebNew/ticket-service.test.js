@@ -26,6 +26,44 @@ const order = () => ({ id: 'order-1', location_id: 'location', state: 'COMPLETED
     total_money: { amount: 8034, currency: 'USD' }, metadata: { ticket_registration_id: 'registration-1' } });
 const event = (type, id) => ({ type, data: { type: type.split('.')[0], id, object: {} } });
 
+test('new Early Bird checkout validates email, fee and deadline while preserving accepted checkout amounts', async t => {
+    t.mock.method(Date, 'now', () => Date.parse('2026-12-31T23:59:00Z'));
+    const { store, registration } = fixture();
+    let existing = false;
+    let calls = 0;
+    const begin = store.begin;
+    store.byCheckoutKey = async () => existing ? registration : null;
+    store.begin = async (value, expected) => {
+        const row = await begin(value, expected);
+        row.pricing_version = value.pricingVersion;
+        existing = true;
+        return row;
+    };
+    const service = new TicketService(config, store, null, async (url, options) => {
+        calls++;
+        const body = JSON.parse(options.body);
+        assert.deepEqual(body.order.line_items.map(item => [item.name, item.base_price_money.amount]), [
+            ['2027 Gala - Adult ticket', 2500], ['2027 Gala - Child ticket', 1500],
+            ['Optional donation', 1234], ['Convenience fee (5%)', 387]
+        ]);
+        return json({ payment_link: { order_id: 'order-1', url: 'https://sandbox.square.link/u/test' },
+            related_resources: { orders: [{ ...order(), total_money: { amount: 8121, currency: 'USD' } }] } });
+    });
+    const selected = { ...input, pricingVersion: 2, couponCode: 'Early Bird', confirmRegistrantEmail: 'qr@example.com' };
+    await assert.rejects(service.checkout({ ...selected, pricingVersion: undefined }), /pricing has changed/);
+    await assert.rejects(service.checkout({ ...selected, confirmRegistrantEmail: 'wrong@example.com' }), /do not match/);
+    assert.equal(existing, false);
+    const result = await service.checkout(selected);
+    assert.equal(result.amountCents, 8121);
+    assert.equal(calls, 1);
+    Date.now.mock.mockImplementation(() => Date.parse('2027-01-01T05:00:00Z'));
+    assert.deepEqual(await service.checkout(selected), result);
+    assert.equal(calls, 1);
+    existing = false;
+    await assert.rejects(service.checkout(selected), /expired/);
+    assert.equal(calls, 1);
+});
+
 function fixture() {
     const registration = { id: 'registration-1', checkout_key: key, booking_token: token, ...input,
         registrant_name: input.registrantName, registrant_email: input.registrantEmail,
