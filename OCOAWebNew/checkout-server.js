@@ -62,6 +62,9 @@ function loadConfig(env) {
 }
 
 const squareWebhookReasons = new Map([
+    ['Invalid webhook event.', 'SQUARE_TICKET_INVALID_EVENT'],
+    ['Invalid webhook resource.', 'SQUARE_TICKET_INVALID_RESOURCE'],
+    ['Square ticket verification failed.', 'SQUARE_TICKET_API_FAILURE'],
     ['Invalid Square payment.', 'SQUARE_TICKET_INVALID_PAYMENT'],
     ['Square payment does not match the registration.', 'SQUARE_TICKET_PAYMENT_MISMATCH'],
     ['Invalid Square refund amount.', 'SQUARE_TICKET_INVALID_REFUNDED_AMOUNT'],
@@ -73,7 +76,11 @@ const squareWebhookReasons = new Map([
     ['Square order does not belong to this new ticket registration.', 'SQUARE_TICKET_ORDER_REGISTRATION_MISMATCH'],
     ['Invalid Square refund.', 'SQUARE_TICKET_INVALID_REFUND'],
     ['Square checkout total could not be verified.', 'SQUARE_TICKET_ORDER_TOTAL_MISMATCH'],
-    ['Registration order identity changed.', 'SQUARE_TICKET_ORDER_IDENTITY_MISMATCH']
+    ['Registration order identity changed.', 'SQUARE_TICKET_ORDER_IDENTITY_MISMATCH'],
+    ['Invalid ticket confirmation state.', 'SQUARE_TICKET_INVALID_CONFIRMATION_STATE'],
+    ['Cannot confirm an unknown registration.', 'SQUARE_TICKET_UNKNOWN_REGISTRATION'],
+    ['Ticket confirmation identity changed.', 'SQUARE_TICKET_CONFIRMATION_IDENTITY_MISMATCH'],
+    ['Invalid blocked ticket state.', 'SQUARE_TICKET_INVALID_BLOCKED_STATE']
 ]);
 
 async function readBody(req, maxBytes) {
