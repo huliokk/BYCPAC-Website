@@ -195,6 +195,46 @@ test('a completed payment issues tickets while digital fulfillment keeps its pay
     assert.equal(registration.email_state, 'pending');
 });
 
+test('staff Square status reads authoritative refunds without mutating or exposing booking identities', async () => {
+    const { store, registration, confirmations } = fixture();
+    Object.assign(registration, { order_id: 'order-1', payment_id: 'payment-1', state: 'paid', email_state: 'accepted' });
+    store.booking = async value => value === token ? { id: registration.id } : null;
+    const p = { ...payment(), refunded_money: { amount: 100, currency: 'USD' }, refund_ids: ['refund-1'] };
+    const refund = { id: 'refund-1', payment_id: p.id, status: 'COMPLETED',
+        amount_money: { amount: 100, currency: 'USD' } };
+    let requests = 0;
+    const service = new TicketService(config, store, null, async (url, options) => {
+        requests++;
+        assert.equal(options.method, undefined);
+        return json(url.includes('/refunds/') ? { refund } : url.includes('/payments/') ? { payment: p } : { order: order() });
+    });
+    const before = JSON.stringify(registration);
+    assert.deepEqual(await service.squareStatus(token), {
+        registrationState: 'paid', paymentStatus: 'COMPLETED', paymentCents: 8034, refundedCents: 100,
+        paymentMatchesRegistration: true, orderMatchesRegistration: true,
+        refunds: [{ status: 'COMPLETED', amountCents: 100 }]
+    });
+    assert.equal(requests, 3);
+    assert.equal(JSON.stringify(registration), before);
+    assert.equal(confirmations.length, 0);
+    p.location_id = 'other';
+    refund.status = 'PENDING';
+    const mismatch = await service.squareStatus(token);
+    assert.equal(mismatch.paymentMatchesRegistration, false);
+    assert.equal(mismatch.refunds[0].status, 'PENDING');
+    assert.equal(JSON.stringify(registration), before);
+    refund.amount_money.amount = 0;
+    await assert.rejects(service.squareStatus(token), /Invalid Square refund/);
+});
+
+test('staff Square status rejects unknown bookings and missing payment identities before contacting Square', async () => {
+    const { store, registration } = fixture();
+    store.booking = async value => value === token ? { id: registration.id } : null;
+    const service = new TicketService(config, store, null, async () => assert.fail('Must not query Square.'));
+    await assert.rejects(service.squareStatus('b'.repeat(48)), { status: 404 });
+    await assert.rejects(service.squareStatus(token), { status: 409 });
+});
+
 test('completed partial refunds and out-of-order payment events cannot restore admission', async () => {
     const { store, registration, confirmations } = fixture();
     registration.order_id = 'order-1';
@@ -474,6 +514,8 @@ test('ticket APIs validate signatures, staff auth and origin without admitting v
     let admitted = 0;
     let notifications = 0;
     let corrections = 0;
+    let statusChecks = 0;
+    const statusResult = { paymentStatus: 'COMPLETED', refundedCents: 100 };
     const service = {
         store: {
             ticket: async () => ({ kind: 'adult', ordinal: 1, state: 'paid', checked_in_at: null }),
@@ -492,6 +534,11 @@ test('ticket APIs validate signatures, staff auth and origin without admitting v
             corrections++;
             return { emailState: 'pending' };
         },
+        squareStatus: async bookingToken => {
+            assert.equal(bookingToken, token);
+            statusChecks++;
+            return statusResult;
+        },
         deliverPendingEmails: async () => {}
     };
     const server = createServer(config, undefined, {}, service);
@@ -509,10 +556,21 @@ test('ticket APIs validate signatures, staff auth and origin without admitting v
         assert.equal((await (await fetch(`${base}/api/registrations/${token}`)).json()).id, undefined);
         assert.equal((await post(`/api/tickets/${token}/check-in`)).status, 401);
         assert.equal((await post(`/api/registrations/${token}/email-correction`)).status, 401);
+        assert.equal((await post(`/api/registrations/${token}/square-status`)).status, 401);
+        assert.equal((await fetch(`${base}/api/registrations/${token}/square-status`)).status, 404);
+        assert.equal(statusChecks, 0);
         assert.equal((await post('/api/staff/login', { password: 'wrong' })).status, 401);
         const login = await post('/api/staff/login', { password: config.staffPassword });
         assert.equal(login.status, 200);
         const cookie = login.headers.get('set-cookie').split(';')[0];
+        assert.equal((await post(`/api/registrations/${token}/square-status`, {},
+            { Cookie: cookie, Origin: 'https://other.example' })).status, 403);
+        assert.equal(statusChecks, 0);
+        const status = await post(`/api/registrations/${token}/square-status`, {}, { Cookie: cookie });
+        assert.equal(status.status, 200);
+        assert.deepEqual(await status.json(), statusResult);
+        assert.equal(statusChecks, 1);
+        assert.equal(admitted, 0);
         const correction = { email: 'corrected@example.com', previousAttemptsRejected: true };
         assert.equal((await post(`/api/registrations/${token}/email-correction`, correction,
             { Cookie: cookie, Origin: 'https://other.example' })).status, 403);

@@ -161,6 +161,56 @@ class TicketService {
         }
     }
 
+    async squareStatus(bookingToken) {
+        const booking = await this.store.booking(bookingToken);
+        if (!booking) throw couponError('Registration not found.', 404);
+        const registration = await this.store.byId(booking.id);
+        if (!registration || typeof registration.payment_id !== 'string' || !registration.payment_id) {
+            throw couponError('This booking has no recorded Square payment identity.', 409);
+        }
+        if (typeof registration.order_id !== 'string' || !registration.order_id) {
+            throw couponError('This booking has no recorded Square order identity.', 409);
+        }
+        const { payment } = await this.square(`/v2/payments/${encodeURIComponent(registration.payment_id)}`);
+        if (!payment || payment.id !== registration.payment_id || !payment.amount_money ||
+            payment.amount_money.currency !== 'USD' || !Number.isSafeInteger(payment.amount_money.amount) ||
+            payment.amount_money.amount < 0 ||
+            !['APPROVED', 'PENDING', 'COMPLETED', 'CANCELED', 'FAILED'].includes(payment.status)) {
+            throw new Error('Invalid Square payment.');
+        }
+        if (payment.refunded_money && (payment.refunded_money.currency !== 'USD' ||
+            !Number.isSafeInteger(payment.refunded_money.amount) || payment.refunded_money.amount < 0 ||
+            payment.refunded_money.amount > payment.amount_money.amount)) throw new Error('Invalid Square refund amount.');
+        const { order } = await this.square(`/v2/orders/${encodeURIComponent(registration.order_id)}`);
+        if (!order || order.id !== registration.order_id) throw new Error('Invalid Square order.');
+        if (payment.refund_ids !== undefined && (!Array.isArray(payment.refund_ids) ||
+            payment.refund_ids.some(id => typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,192}$/.test(id)))) {
+            throw new Error('Invalid Square refund.');
+        }
+        const refunds = [];
+        for (const id of payment.refund_ids || []) {
+            const { refund } = await this.square(`/v2/refunds/${encodeURIComponent(id)}`);
+            if (!refund || refund.id !== id || refund.payment_id !== payment.id ||
+                !['PENDING', 'COMPLETED', 'FAILED', 'REJECTED'].includes(refund.status) || !refund.amount_money ||
+                refund.amount_money.currency !== 'USD' || !Number.isSafeInteger(refund.amount_money.amount) ||
+                refund.amount_money.amount <= 0 || refund.amount_money.amount > payment.amount_money.amount) {
+                throw new Error('Invalid Square refund.');
+            }
+            refunds.push({ status: refund.status, amountCents: refund.amount_money.amount });
+        }
+        return {
+            registrationState: registration.state, paymentStatus: payment.status,
+            paymentCents: payment.amount_money.amount,
+            refundedCents: payment.refunded_money ? payment.refunded_money.amount : 0,
+            paymentMatchesRegistration: payment.order_id === registration.order_id &&
+                payment.location_id === this.config.locationId && payment.amount_money.amount === registration.expected_cents,
+            orderMatchesRegistration: order.location_id === this.config.locationId &&
+                order.reference_id === registration.checkout_key && order.metadata?.ticket_registration_id === registration.id &&
+                order.total_money?.currency === 'USD' && order.total_money.amount === registration.expected_cents,
+            refunds
+        };
+    }
+
     qr(ticketToken) {
         if (!validToken(ticketToken)) throw couponError('Invalid ticket identifier.');
         return QRCode.toBuffer(`${this.config.publicOrigin}/ticket/${ticketToken}`,

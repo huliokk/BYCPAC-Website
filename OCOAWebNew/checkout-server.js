@@ -128,6 +128,7 @@ function createServer(config, squareFetch = fetch, couponStore, ticketService) {
         const bookingApi = /^\/api\/registrations\/([0-9a-f]{48})$/.exec(url.pathname);
         const checkIn = /^\/api\/tickets\/([0-9a-f]{48})\/check-in$/.exec(url.pathname);
         const emailCorrection = /^\/api\/registrations\/([0-9a-f]{48})\/email-correction$/.exec(url.pathname);
+        const squareStatus = /^\/api\/registrations\/([0-9a-f]{48})\/square-status$/.exec(url.pathname);
         if (ticketPage || ticketApi || bookingApi) res.setHeader('Referrer-Policy', 'no-referrer');
         if (req.method === 'GET' && url.pathname === '/health') return json(200, { status: 'ok' });
         if (req.method === 'GET' && url.pathname === '/api/checkout-config') {
@@ -174,7 +175,7 @@ function createServer(config, squareFetch = fetch, couponStore, ticketService) {
         }
         const checkoutPost = ['/api/payment-link', '/api/coupon-check'].includes(url.pathname);
         const staffPost = ['/api/staff/login', '/api/staff/logout'].includes(url.pathname);
-        if (req.method === 'POST' && (checkoutPost || staffPost || checkIn || emailCorrection)) {
+        if (req.method === 'POST' && (checkoutPost || staffPost || checkIn || emailCorrection || squareStatus)) {
             if (req.headers.origin !== config.publicOrigin ||
                 !/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers['content-type'] || '')) {
                 return json(403, { error: 'Invalid request origin or content type.', rejected: true });
@@ -197,7 +198,7 @@ function createServer(config, squareFetch = fetch, couponStore, ticketService) {
                 if (!(error instanceof SyntaxError)) console.error('Unable to read checkout request:', error.code || error.name);
                 return json(error.status || 400, { error: 'Invalid checkout request.', rejected: true });
             }
-            if (staffPost || checkIn || emailCorrection) {
+            if (staffPost || checkIn || emailCorrection || squareStatus) {
                 if (!ticketService) return json(503, { error: 'QR tickets are not enabled.' });
                 if (url.pathname === '/api/staff/login') {
                     if (Date.now() - staffWindow >= 60000) { staffWindow = Date.now(); staffAttempts = 0; }
@@ -213,6 +214,7 @@ function createServer(config, squareFetch = fetch, couponStore, ticketService) {
                 }
                 if (!isStaff(config, req.headers.cookie)) return json(401, { error: 'Staff sign-in is required for this action.' });
                 try {
+                    if (squareStatus) return json(200, await ticketService.squareStatus(squareStatus[1]));
                     if (emailCorrection) {
                         const result = await ticketService.correctRejectedEmail(emailCorrection[1], input);
                         json(202, result);
