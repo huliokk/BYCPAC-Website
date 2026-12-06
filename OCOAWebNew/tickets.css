@@ -20,7 +20,7 @@ label { display: block; margin-bottom: 8px; }
 #ticketPage.warning-only { box-sizing: border-box; min-height: 100vh; max-width: none; display: grid; place-items: center; background: #7f1d1d; }
 #ticketPage.warning-only > :not(#status) { display: none !important; }
 #ticketPage.warning-only #status { color: white; font-size: clamp(2.5rem, 8vw, 6rem); font-weight: 800; line-height: 1.25; text-align: center; white-space: pre-line; }
-#ticketPage.warning-only #status.checked-warning { font-size: clamp(1.5rem, 7vw, 6rem); }
+#ticketPage.warning-only #status.checked-warning { font-size: clamp(0.75rem, 7vw, 6rem); line-height: 1.5; }
 #ticketList { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 20px; }
 .ticket { border: 1px solid #a28b74; border-radius: 8px; padding: 16px; min-width: 0; }
 .ticket img { display: block; width: 320px; max-width: 100%; height: auto; margin: 12px auto; }

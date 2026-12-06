@@ -500,7 +500,7 @@ test('used, blocked, and missing single tickets show only the prominent invalid 
         const { get } = await singleTicketPage(result);
         assert.equal(get('ticketPage').className, 'warning-only');
         if (result.checked_in_at) {
-            assert.equal(get('status').textContent, 'Has been checked in\nor invalid ticket\n已登记入场\n或门票无效');
+            assert.equal(get('status').textContent, 'Has been checked in\nor invalid ticket\n\n\n已登记入场\n或门票无效');
             assert.equal(get('status').className, 'error checked-warning');
         } else {
             assert.match(get('status').textContent, /Invalid ticket/);
@@ -517,7 +517,7 @@ test('successful admission and duplicate admission races replace valid staff con
         assert.equal(get('checkIn').hidden, false);
         await get('checkIn').handlers.click();
         assert.equal(get('ticketPage').className, 'warning-only');
-        assert.equal(get('status').textContent, 'Has been checked in\nor invalid ticket\n已登记入场\n或门票无效');
+        assert.equal(get('status').textContent, 'Has been checked in\nor invalid ticket\n\n\n已登记入场\n或门票无效');
         assert.equal(get('staffSection').hidden, true);
         setResult(new Response(JSON.stringify({ error: 'Status temporarily unavailable.' }), { status: 503 }));
         await get('refresh').handlers.click();

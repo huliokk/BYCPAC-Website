@@ -107,7 +107,7 @@
             if (single) {
                 ticket = result;
                 if (result.checked_in_at) {
-                    showWarning('Has been checked in\nor invalid ticket\n已登记入场\n或门票无效', true);
+                    showWarning('Has been checked in\nor invalid ticket\n\n\n已登记入场\n或门票无效', true);
                     return;
                 }
                 if (!['free', 'paid'].includes(result.state)) {
