@@ -200,7 +200,7 @@ async function setupPage(responses, storage = new Map(), settings = pricing) {
     const booking = { hidden: true };
     const elements = { ticketForm: form, ticketAdults: adults, ticketChildren: children, ticketDonation: donation,
         ticketTotal: total, ticketStatus: status, ticketPayButton: button, ticketError: {}, ticketReset: reset,
-        ticketCoupon: coupon, ticketApplyCoupon: apply, ticketCouponFields: {}, ticketCouponStatus: {},
+        ticketCoupon: coupon, ticketApplyCoupon: apply, ticketCouponFields: {}, ticketCouponStatus: { textContent: '' },
         ticketRegistrantFields: {}, ticketRegistrantName: name, ticketRegistrantEmail: email, ticketConfirmation: confirmation,
         ticketBooking: booking, ticketRecordHelp: {} };
     const requests = [];
@@ -220,7 +220,7 @@ async function setupPage(responses, storage = new Map(), settings = pricing) {
         configEndpoint: '/api/checkout-config', paymentEndpoint: '/api/payment-link', couponEndpoint: '/api/coupon-check',
         adultCents: 2600, childCents: 1600, storageKey: 'checkout-test' });
     return { form, adults, children, donation, total, button, status, reset, requests, storage, coupon, name, email, apply, confirmation, booking,
-        redirect: () => redirected,
+        couponStatus: elements.ticketCouponStatus, redirect: () => redirected,
         setEnvironment: environment => { settings = { ...settings, environment }; },
         setTicketsEnabled: ticketsEnabled => { settings = { ...settings, ticketsEnabled }; } };
 }
@@ -271,6 +271,11 @@ test('coupon UI keeps donation payable, requires contact and confirms a free ord
     assert.equal(page.coupon.disabled, true);
     await page.form.submit({ preventDefault() {} });
     assert.equal(page.requests.length, 2);
+    const reload = await setupPage([], page.storage, { ...pricing, couponEnabled: true });
+    assert.equal(reload.couponStatus.textContent, '');
+    assert.equal(reload.coupon.value, 'GalaFreeAdmission');
+    assert.equal(reload.total.textContent, '$0.00');
+    assert.equal(reload.requests.length, 0);
 });
 
 test('editing the applied coupon restores ticket prices and invalid coupons never apply a discount', async () => {

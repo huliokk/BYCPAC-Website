@@ -313,7 +313,6 @@ window.initializeTicketCheckout = function (options) {
                     coupon.value = appliedCode;
                     registrantName.value = previous.request.registrantName;
                     registrantEmail.value = previous.request.registrantEmail;
-                    couponStatus.textContent = 'Resuming your reserved complimentary tickets. / 继续之前预留的免费门票登记。';
                 }
                 if (!selection()) throw new Error('Stored selection is invalid.');
                 if (Boolean(previous.config.ticketsEnabled) !== Boolean(settings.ticketsEnabled)) {
