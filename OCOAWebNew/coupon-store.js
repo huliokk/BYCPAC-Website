@@ -1,6 +1,7 @@
 'use strict';
 
 const { Pool } = require('pg');
+const complimentaryTicketLimit = 100;
 
 function couponError(message, status = 400) {
     const error = new Error(message);
@@ -19,7 +20,7 @@ class CouponStore {
         await this.pool.query(`
             CREATE TABLE IF NOT EXISTS gala_coupon_capacity (
                 campaign TEXT PRIMARY KEY,
-                reserved INTEGER NOT NULL DEFAULT 0 CHECK (reserved BETWEEN 0 AND 20)
+                reserved INTEGER NOT NULL DEFAULT 0 CHECK (reserved BETWEEN 0 AND ${complimentaryTicketLimit})
             );
             CREATE TABLE IF NOT EXISTS gala_coupon_reservations (
                 campaign TEXT NOT NULL REFERENCES gala_coupon_capacity(campaign),
@@ -30,13 +31,18 @@ class CouponStore {
                 created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
                 PRIMARY KEY (campaign, checkout_key)
             )`);
+        await this.pool.query(`
+            ALTER TABLE gala_coupon_capacity
+                DROP CONSTRAINT IF EXISTS gala_coupon_capacity_reserved_check,
+                ADD CONSTRAINT gala_coupon_capacity_reserved_check
+                    CHECK (reserved BETWEEN 0 AND ${complimentaryTicketLimit})`);
         await this.pool.query('INSERT INTO gala_coupon_capacity(campaign) VALUES ($1) ON CONFLICT DO NOTHING', [campaign]);
     }
 
     async remaining(campaign) {
         const result = await this.pool.query('SELECT reserved FROM gala_coupon_capacity WHERE campaign = $1', [campaign]);
         if (result.rows.length !== 1) throw new Error('Coupon campaign is not initialized.');
-        return 20 - result.rows[0].reserved;
+        return complimentaryTicketLimit - result.rows[0].reserved;
     }
 
     async reserve(campaign, key, fingerprint, tickets) {
@@ -55,8 +61,8 @@ class CouponStore {
                 await client.query('COMMIT');
                 return previous.rows[0].response;
             }
-            if (capacity.rows[0].reserved + tickets > 20) {
-                throw couponError(`Only ${20 - capacity.rows[0].reserved} complimentary tickets remain. Reduce your selection or remove the coupon.`, 409);
+            if (capacity.rows[0].reserved + tickets > complimentaryTicketLimit) {
+                throw couponError(`Only ${complimentaryTicketLimit - capacity.rows[0].reserved} complimentary tickets remain. Reduce your selection or remove the coupon.`, 409);
             }
             await client.query(
                 'INSERT INTO gala_coupon_reservations(campaign, checkout_key, fingerprint, tickets) VALUES ($1, $2, $3, $4)',

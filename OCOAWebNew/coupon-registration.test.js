@@ -12,7 +12,7 @@ const input = { adults: 2, children: 3, donationCents: 0, couponCode: 'GalaFreeA
 
 function memoryStore() {
     const records = new Map();
-    let remaining = 20;
+    let remaining = 100;
     return {
         async reserve(campaign, key, fingerprint, tickets) {
             const previous = records.get(key);
@@ -50,7 +50,7 @@ test('free mixed admission creates and completes a zero-total Square order and r
     assert.match(requests[0].body.order.line_items[0].note, /Test Registration/);
     assert.deepEqual(requests[1].body.payment_ids, []);
     assert.notEqual(requests[0].body.idempotency_key, requests[1].body.idempotency_key);
-    assert.equal(store.remaining(), 15);
+    assert.equal(store.remaining(), 95);
     assert.deepEqual(await registerWithCoupon(config, input, store, square), result);
     assert.equal(requests.length, 2);
     await assert.rejects(registerWithCoupon(config, { ...input, adults: 3 }, store, square), /Selection changed/);
@@ -76,7 +76,7 @@ test('invalid coupons and contacts never reserve tickets; uncertain Square compl
     for (const changed of [{ couponCode: 'wrong' }, { registrantName: '' }, { registrantEmail: 'invalid' }]) {
         await assert.rejects(registerWithCoupon(config, { ...input, ...changed }, store), error => error.rejected === true);
     }
-    assert.equal(store.remaining(), 20);
+    assert.equal(store.remaining(), 100);
     const keys = [];
     let fail = true;
     const square = async (url, options) => {
@@ -85,11 +85,11 @@ test('invalid coupons and contacts never reserve tickets; uncertain Square compl
         return new Response(JSON.stringify({ order: zeroOrder('free-order', url.endsWith('/pay') ? 'COMPLETED' : 'OPEN') }));
     };
     await assert.rejects(registerWithCoupon(config, input, store, square), error => error.rejected === false);
-    assert.equal(store.remaining(), 15);
+    assert.equal(store.remaining(), 95);
     fail = false;
     await registerWithCoupon(config, { ...input, idempotencyKey: input.idempotencyKey.toUpperCase() }, store, square);
     assert.deepEqual(keys.slice(0, 2), keys.slice(2));
-    assert.equal(store.remaining(), 15);
+    assert.equal(store.remaining(), 95);
 });
 
 test('does not confirm an incorrect Square total or incomplete free order', async () => {

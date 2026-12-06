@@ -136,7 +136,7 @@ window.initializeTicketCheckout = function (options) {
                 });
                 const result = await response.json();
                 if (!response.ok || result.valid !== true || !Number.isInteger(result.remainingTickets) ||
-                    result.remainingTickets < 0 || result.remainingTickets > 20) {
+                    result.remainingTickets < 0 || result.remainingTickets > 100) {
                     throw new Error(response.ok ? 'Invalid coupon response.' : result.error || 'Unable to check coupon.');
                 }
                 if (result.remainingTickets === 0) throw new Error('No complimentary tickets remain.');

@@ -256,7 +256,7 @@ test('registration shows exact live total, rejects invalid amounts, and preserve
 
 test('coupon UI keeps donation payable, requires contact and confirms a free order without redirecting', async () => {
     const page = await setupPage([
-        { ok: true, body: { valid: true, remainingTickets: 20 } },
+        { ok: true, body: { valid: true, remainingTickets: 100 } },
         { ok: true, body: { registered: true, orderId: 'free-order', amountCents: 0, environment: 'production' } }
     ], new Map(), { ...pricing, couponEnabled: true });
     page.coupon.value = 'GalaFreeAdmission';
@@ -291,7 +291,8 @@ test('coupon UI keeps donation payable, requires contact and confirms a free ord
 test('editing the applied coupon restores ticket prices and invalid coupons never apply a discount', async () => {
     const page = await setupPage([
         { ok: true, body: { valid: true, remainingTickets: 5 } },
-        { ok: false, body: { error: 'This coupon code is not valid.' } }
+        { ok: false, body: { error: 'This coupon code is not valid.' } },
+        { ok: true, body: { valid: true, remainingTickets: 101 } }
     ], new Map(), { ...pricing, couponEnabled: true });
     page.coupon.value = 'GalaFreeAdmission';
     await page.apply.click();
@@ -302,6 +303,11 @@ test('editing the applied coupon restores ticket prices and invalid coupons neve
     await page.apply.click();
     assert.equal(page.total.textContent, '$112.34');
     assert.match(page.couponStatus.textContent, /This coupon code is not valid/);
+    page.coupon.value = 'GalaFreeAdmission';
+    page.coupon.change();
+    await page.apply.click();
+    assert.equal(page.total.textContent, '$112.34');
+    assert.match(page.couponStatus.textContent, /Invalid coupon response/);
 });
 
 test('registration rejects wrong totals/URLs and allows a fresh selection after a definitive rejection', async () => {
@@ -435,7 +441,7 @@ test('free QR registration opens its ticket page and rejects unsafe booking link
     const settings = { ...pricing, environment: 'sandbox', couponEnabled: true, ticketsEnabled: true };
     const registrationPath = `/tickets/${'b'.repeat(48)}`;
     const page = await setupPage([
-        { ok: true, body: { valid: true, remainingTickets: 20 } },
+        { ok: true, body: { valid: true, remainingTickets: 100 } },
         { ok: true, body: { registered: true, orderId: 'free-order', amountCents: 0,
             environment: 'sandbox', registrationPath, ticketStatus: 'free' } }
     ], new Map(), settings);
