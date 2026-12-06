@@ -135,7 +135,7 @@ test('a verified zero-total coupon order confirms free tickets and retry reuses 
     assert.equal(calls, 2);
 });
 
-test('payment events re-fetch Square data and issue only for an exact completed payment and order', async () => {
+test('payment events re-fetch Square data and issue only for an exact completed payment and matching order', async () => {
     for (const mutate of [
         p => { p.status = 'PENDING'; }, p => { p.status = 'FAILED'; },
         p => { p.location_id = 'other'; }, p => { p.amount_money.amount--; },
@@ -152,7 +152,11 @@ test('payment events re-fetch Square data and issue only for an exact completed 
         assert.equal(confirmations.length, 0);
         assert.equal(registration.state, 'pending');
     }
-    for (const mutate of [o => { o.state = 'OPEN'; }, o => { o.reference_id = 'other'; }, o => { delete o.metadata; }]) {
+    for (const mutate of [
+        o => { o.state = 'DRAFT'; }, o => { o.state = 'CANCELED'; }, o => { delete o.state; },
+        o => { o.reference_id = 'other'; }, o => { delete o.metadata; },
+        o => { o.metadata.ticket_registration_id = 'other'; }
+    ]) {
         const { store, registration, confirmations } = fixture();
         registration.order_id = 'order-1';
         const o = order();
@@ -171,6 +175,24 @@ test('payment events re-fetch Square data and issue only for an exact completed 
     await service.event(event('payment.created', 'payment-1'));
     assert.equal(registration.order_id, 'order-1');
     assert.deepEqual(confirmations, [[registration.id, 'paid', 'payment-1']]);
+});
+
+test('a completed payment issues tickets while digital fulfillment keeps its payment-link order OPEN', async () => {
+    const { store, registration, confirmations } = fixture();
+    registration.order_id = 'order-1';
+    const p = payment();
+    const o = { ...order(), state: 'OPEN', fulfillments: [{ type: 'DIGITAL', state: 'PROPOSED' }] };
+    const service = new TicketService(config, store, null, async url =>
+        json(url.includes('/payments/') ? { payment: p } : { order: o }));
+    p.status = 'APPROVED';
+    await service.event(event('payment.updated', p.id));
+    assert.equal(confirmations.length, 0);
+    assert.equal(registration.email_state, 'none');
+    p.status = 'COMPLETED';
+    await service.event(event('payment.updated', p.id));
+    assert.deepEqual(confirmations, [[registration.id, 'paid', p.id]]);
+    assert.equal(registration.state, 'paid');
+    assert.equal(registration.email_state, 'pending');
 });
 
 test('completed partial refunds and out-of-order payment events cannot restore admission', async () => {

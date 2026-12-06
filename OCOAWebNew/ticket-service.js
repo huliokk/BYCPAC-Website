@@ -117,9 +117,9 @@ class TicketService {
         }
         const { order } = await this.square(`/v2/orders/${encodeURIComponent(payment.order_id)}`);
         verifyOrder(order, this.config, registration.expected_cents, registration.order_id);
-        if (order.state !== 'COMPLETED' || order.reference_id !== registration.checkout_key ||
+        if (!['OPEN', 'COMPLETED'].includes(order.state) || order.reference_id !== registration.checkout_key ||
             !order.metadata || order.metadata.ticket_registration_id !== registration.id) {
-            throw new Error('Square order is not completed for this registration.');
+            throw new Error('Square order is not payable for this registration.');
         }
         await this.store.confirm(registration.id, 'paid', payment.id);
     }
