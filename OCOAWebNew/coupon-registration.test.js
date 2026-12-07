@@ -62,6 +62,8 @@ test('coupon checkout adds the convenience fee to the donation and preserves zer
         const body = JSON.parse(options.body);
         assert.deepEqual(body.order.line_items.map(item => [item.quantity, item.base_price_money.amount]), [['2', 0], ['3', 0], ['1', 1234], ['1', 62]]);
         assert.equal(body.checkout_options.allow_tipping, false);
+        assert.equal(body.checkout_options.enable_coupon, false);
+        assert.equal(body.checkout_options.accepted_payment_methods.bank_account, false);
         return new Response(JSON.stringify({
             payment_link: { url: 'https://sandbox.square.link/u/donation', order_id: 'donation-order' },
             related_resources: { orders: [zeroOrder('donation-order', 'OPEN', 1296)] }

@@ -61,6 +61,8 @@ test('creates production checkout with exact adult, child and donation total and
         ]);
         assert.equal(request.idempotency_key, key);
         assert.equal(request.checkout_options.allow_tipping, false);
+        assert.equal(request.checkout_options.enable_coupon, false);
+        assert.equal(request.checkout_options.accepted_payment_methods.bank_account, false);
         assert.match(request.payment_note, /2 adult, 3 child, donation \$12\.34/);
         assert.equal(response.headers.get('cache-control'), 'no-store');
         for (const name of ['checkout-server.js', 'ticket-order.js', 'coupon-store.js', 'coupon-registration.js', '.env', 'SANDBOX-SETUP.md', 'sandbox-hosted.js', 'sandbox-server.js']) {

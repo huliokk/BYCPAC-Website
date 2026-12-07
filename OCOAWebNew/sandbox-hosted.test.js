@@ -44,7 +44,8 @@ test('creates a Square sandbox order with server-priced ticket and donation line
         assert.equal((await response.json()).url, 'https://sandbox.square.link/u/example');
         assert.equal(order.idempotency_key, key);
         assert.equal(order.order.location_id, 'location');
-        assert.deepEqual(order.checkout_options, { allow_tipping: false, ask_for_shipping_address: false });
+        assert.deepEqual(order.checkout_options, { allow_tipping: false, ask_for_shipping_address: false, enable_coupon: false,
+            accepted_payment_methods: { bank_account: false } });
         assert.deepEqual(order.order.line_items.map(item => [item.name, item.quantity, item.base_price_money]), [
             ['2027 Gala - Adult ticket', '2', { amount: 2500, currency: 'USD' }],
             ['2027 Gala - Child ticket', '3', { amount: 1500, currency: 'USD' }],
