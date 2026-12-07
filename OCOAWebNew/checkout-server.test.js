@@ -239,18 +239,21 @@ async function setupPage(responses, storage = new Map(), settings = pricing) {
     const apply = { addEventListener(event, handler) { this.click = handler; } };
     const confirmation = { hidden: true };
     const booking = { hidden: true };
+    const error = {};
     const elements = { ticketForm: form, ticketAdults: adults, ticketChildren: children, ticketDonation: donation,
-        ticketTotal: total, ticketStatus: status, ticketPayButton: button, ticketError: {},
+        ticketTotal: total, ticketStatus: status, ticketPayButton: button, ticketError: error,
         ticketCoupon: coupon, ticketApplyCoupon: apply, ticketCouponFields: {}, ticketCouponStatus: { textContent: '' },
         ticketRegistrantFields: {}, ticketRegistrantName: name, ticketRegistrantEmail: email,
         ticketConfirmRegistrantEmail: confirmEmail, ticketFee: {}, ticketConfirmation: confirmation,
         ticketBooking: booking, ticketRecordHelp: {} };
     const requests = [];
     const lookups = [];
+    const alerts = [];
     let redirected;
     let pageshow;
     const context = { document: { getElementById: id => elements[id] }, window: {
         addEventListener(event, handler) { if (event === 'pageshow') pageshow = handler; },
+        alert(message) { alerts.push(message); },
         location: { assign(url) { redirected = url; } } },
         URL, AbortSignal, crypto: { randomUUID: () => key }, console,
         sessionStorage: { getItem: name => storage.get(name) || null, setItem: (name, value) => storage.set(name, value),
@@ -266,7 +269,7 @@ async function setupPage(responses, storage = new Map(), settings = pricing) {
     await context.window.initializeTicketCheckout({ prefix: 'ticket', formId: 'ticketForm',
         configEndpoint: '/api/checkout-config', paymentEndpoint: '/api/payment-link', couponEndpoint: '/api/coupon-check',
         adultCents: settings.adultCents, childCents: settings.childCents, storageKey: 'checkout-test' });
-    return { form, adults, children, donation, total, button, status, requests, lookups, storage, coupon, name, email, confirmEmail, apply, confirmation, booking, pageshow,
+    return { form, adults, children, donation, total, button, status, error, alerts, requests, lookups, storage, coupon, name, email, confirmEmail, apply, confirmation, booking, pageshow,
         fee: elements.ticketFee,
         couponStatus: elements.ticketCouponStatus, redirect: () => redirected,
         setEnvironment: environment => { settings = { ...settings, environment }; },
@@ -284,9 +287,25 @@ test('new checkout displays the fee, requires matching email, and applies Early 
     page.email.value = 'test@example.com';
     page.confirmEmail.value = 'wrong@example.com';
     page.confirmEmail.change();
-    assert.equal(page.button.disabled, true);
+    assert.equal(page.button.disabled, false);
+    await page.form.submit({ preventDefault() {} });
+    assert.match(page.alerts.pop(), /do not match/);
+    assert.equal(page.requests.length, 0);
+    page.confirmEmail.value = 'invalid-email';
+    page.confirmEmail.change();
+    await page.form.submit({ preventDefault() {} });
+    assert.match(page.alerts.pop(), /valid confirmation email/);
+    assert.equal(page.requests.length, 0);
     page.confirmEmail.value = 'test@example.com';
     page.confirmEmail.change();
+    assert.equal(page.button.disabled, false);
+    page.email.value = 'invalid-email';
+    page.email.change();
+    await page.form.submit({ preventDefault() {} });
+    assert.match(page.alerts.pop(), /valid registration email/);
+    assert.equal(page.requests.length, 0);
+    page.email.value = 'test@example.com';
+    page.email.change();
     assert.equal(page.button.disabled, false);
     page.coupon.value = 'Early Bird';
     await page.apply.click();

@@ -2,6 +2,7 @@
 
 window.initializeTicketCheckout = function (options) {
     const form = document.getElementById(options.formId);
+    form.noValidate = true;
     const element = suffix => document.getElementById(options.prefix + suffix);
     const button = element('PayButton');
     const status = element('Status');
@@ -61,11 +62,33 @@ window.initializeTicketCheckout = function (options) {
         return base + Math.round(base * (config.feePercent || 0) / 100);
     }
 
-    function contactValid(current) {
-        return !(current.couponCode || (config && config.ticketsEnabled)) || (current.registrantName.length >= 1 && current.registrantName.length <= 100 &&
-            !/[\x00-\x1f\x7f]/.test(current.registrantName) && current.registrantEmail.length <= 254 &&
-            /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(current.registrantEmail) &&
-            (!confirmRegistrantEmail || current.confirmRegistrantEmail === current.registrantEmail));
+    function validEmail(value) {
+        return value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+    }
+
+    function emailIssue(current) {
+        if (!(current.couponCode || (config && config.ticketsEnabled))) return '';
+        if (!validEmail(current.registrantEmail)) {
+            return 'Enter a valid registration email address. / 请填写有效的登记邮箱。';
+        }
+        if (confirmRegistrantEmail && !validEmail(current.confirmRegistrantEmail)) {
+            return 'Enter a valid confirmation email address. / 请填写有效的确认邮箱。';
+        }
+        if (confirmRegistrantEmail && current.confirmRegistrantEmail !== current.registrantEmail) {
+            return 'The two email addresses do not match. / 两次填写的邮箱地址不一致。';
+        }
+        return '';
+    }
+
+    function contactIssue(current) {
+        if (!(current.couponCode || (config && config.ticketsEnabled))) return '';
+        const invalidEmail = emailIssue(current);
+        if (invalidEmail) return invalidEmail;
+        if (current.registrantName.length < 1 || current.registrantName.length > 100 ||
+            /[\x00-\x1f\x7f]/.test(current.registrantName)) {
+            return 'Enter your name for registration. / 请填写登记姓名。';
+        }
+        return '';
     }
 
     function update() {
@@ -76,10 +99,10 @@ window.initializeTicketCheckout = function (options) {
             fee.textContent = config && current ? `$${(charge / 100).toFixed(2)}` : '—';
         }
         error.textContent = current ? '' : 'Select 1–10 tickets and a donation from $0 to $500 with at most two decimal places. / 请选择 1–10 张门票，捐款为 $0–$500，最多两位小数。';
-        if (current && !contactValid(current)) {
-            error.textContent = 'Enter your name and matching valid email addresses for registration. / 请填写登记姓名和一致的有效邮箱。';
-        }
-        button.disabled = !config || !current || !contactValid(current) || inFlight || completed;
+        const issue = current ? contactIssue(current) : '';
+        const hasEmail = current && (current.registrantEmail || current.confirmRegistrantEmail);
+        button.disabled = !config || !current || inFlight || completed ||
+            Boolean(issue && (!emailIssue(current) || !hasEmail));
         if (coupon) {
             couponFields.hidden = !config || (config.ticketPricingVersion !== 2 && config.couponEnabled !== true);
             const contactRequired = Boolean(appliedCode || (config && config.ticketsEnabled));
@@ -197,7 +220,14 @@ window.initializeTicketCheckout = function (options) {
     form.addEventListener('submit', async event => {
         event.preventDefault();
         const current = selection();
-        if (!config || inFlight || completed || !current || !contactValid(current)) {
+        if (current) {
+            const issue = contactIssue(current);
+            if (issue) {
+                window.alert(issue);
+                return;
+            }
+        }
+        if (!config || inFlight || completed || !current) {
             update();
             return;
         }
