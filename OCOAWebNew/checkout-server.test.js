@@ -242,11 +242,14 @@ async function setupPage(responses, storage = new Map(), settings = pricing) {
     const confirmation = { hidden: true };
     const booking = { hidden: true };
     const error = {};
+    const registrantHelp = { hidden: true };
+    const reset = { hidden: true, disabled: false, addEventListener(event, handler) { this.click = handler; } };
     const elements = { ticketForm: form, ticketAdults: adults, ticketChildren: children, ticketDonation: donation,
         ticketTotal: total, ticketStatus: status, ticketPayButton: button, ticketError: error,
         ticketCoupon: coupon, ticketApplyCoupon: apply, ticketCouponFields: {}, ticketCouponStatus: { textContent: '' },
         ticketRegistrantFields: {}, ticketRegistrantName: name, ticketRegistrantEmail: email,
-        ticketConfirmRegistrantEmail: confirmEmail, ticketFee: {}, ticketConfirmation: confirmation,
+        ticketConfirmRegistrantEmail: confirmEmail, ticketRegistrantHelp: registrantHelp, ticketReset: reset,
+        ticketFee: {}, ticketConfirmation: confirmation,
         ticketBooking: booking, ticketRecordHelp: {} };
     const requests = [];
     const lookups = [];
@@ -271,7 +274,7 @@ async function setupPage(responses, storage = new Map(), settings = pricing) {
     await context.window.initializeTicketCheckout({ prefix: 'ticket', formId: 'ticketForm',
         configEndpoint: '/api/checkout-config', paymentEndpoint: '/api/payment-link', couponEndpoint: '/api/coupon-check',
         adultCents: settings.adultCents, childCents: settings.childCents, storageKey: 'checkout-test' });
-    return { form, adults, children, donation, total, button, status, error, alerts, requests, lookups, storage, coupon, name, email, confirmEmail, apply, confirmation, booking, pageshow,
+    return { form, adults, children, donation, total, button, status, error, alerts, requests, lookups, storage, coupon, name, email, confirmEmail, registrantHelp, reset, apply, confirmation, booking, pageshow,
         fee: elements.ticketFee,
         couponStatus: elements.ticketCouponStatus, redirect: () => redirected,
         setEnvironment: environment => { settings = { ...settings, environment }; },
@@ -285,6 +288,7 @@ test('new checkout displays the fee, requires matching email, and applies Early 
     const page = await setupPage([{ ok: true, body: { valid: true, kind: 'earlyBird' } }], new Map(), settings);
     assert.equal(page.total.textContent, '$138.96');
     assert.equal(page.fee.textContent, '$6.62');
+    assert.equal(page.registrantHelp.hidden, false);
     page.name.value = 'Test';
     page.email.value = 'test@example.com';
     page.confirmEmail.value = 'wrong@example.com';
@@ -356,6 +360,32 @@ test('registration shows exact live total, rejects invalid amounts, and preserve
     assert.equal(reload.redirect(), 'https://square.link/u/example');
     assert.equal(reload.adults.disabled, true);
     assert.equal(reload.storage.size, 1);
+});
+
+test('buyers can return from Square and change a saved ticket selection', async () => {
+    const previous = { ...selection, idempotencyKey: '11111111-1111-4111-8111-111111111111' };
+    const storage = new Map([['checkout-test', JSON.stringify({ request: previous, config: pricing })]]);
+    const page = await setupPage([
+        { ok: true, body: { url: 'https://square.link/u/new', orderId: 'new-order',
+            amountCents: 11634, environment: 'production' } }
+    ], storage);
+    assert.equal(page.adults.disabled, true);
+    assert.equal(page.reset.hidden, false);
+
+    page.reset.click();
+
+    assert.equal(storage.size, 0);
+    assert.equal(page.adults.disabled, false);
+    assert.equal(page.reset.hidden, true);
+    assert.match(page.status.textContent, /may still be payable/);
+    page.adults.value = '4';
+    page.children.value = '0';
+    page.adults.change();
+    await page.form.submit({ preventDefault() {} });
+    assert.equal(page.requests[0].adults, 4);
+    assert.equal(page.requests[0].children, 0);
+    assert.notEqual(page.requests[0].idempotencyKey, previous.idempotencyKey);
+    assert.equal(page.redirect(), 'https://square.link/u/new');
 });
 
 test('coupon UI keeps donation payable, requires contact and confirms a free order without redirecting', async () => {

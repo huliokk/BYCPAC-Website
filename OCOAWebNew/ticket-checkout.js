@@ -17,6 +17,7 @@ window.initializeTicketCheckout = function (options) {
     const couponFields = element('CouponFields');
     const couponStatus = element('CouponStatus');
     const registrantFields = element('RegistrantFields');
+    const registrantHelp = element('RegistrantHelp');
     const registrantName = element('RegistrantName');
     const registrantEmail = element('RegistrantEmail');
     const confirmRegistrantEmail = element('ConfirmRegistrantEmail');
@@ -107,6 +108,7 @@ window.initializeTicketCheckout = function (options) {
             couponFields.hidden = !config || (config.ticketPricingVersion !== 2 && config.couponEnabled !== true);
             const contactRequired = Boolean(appliedCode || (config && config.ticketsEnabled));
             registrantFields.hidden = !contactRequired;
+            if (registrantHelp) registrantHelp.hidden = !contactRequired;
             registrantName.required = contactRequired;
             registrantEmail.required = contactRequired;
             if (confirmRegistrantEmail) confirmRegistrantEmail.required = contactRequired;
@@ -209,7 +211,7 @@ window.initializeTicketCheckout = function (options) {
             if (confirmation) confirmation.hidden = true;
             if (booking) booking.hidden = true;
             lock(false);
-            status.textContent = 'New selection. Check Square before paying again if you already completed checkout. / 可以重新选择；如果已完成付款，请先检查 Square，避免重复付款。';
+            status.textContent = 'New selection. Your previous Square checkout may still be payable; verify it is unpaid before continuing to avoid a duplicate charge. / 可以重新选择；之前的 Square 付款页面可能仍可付款，请确认尚未付款后再继续，以免重复扣款。';
         } catch (exception) {
             console.error('Unable to reset checkout:', exception.name);
             status.textContent = 'Unable to reset checkout. Enable session storage and reload. / 无法重置付款，请启用会话存储后重新加载。';
@@ -433,7 +435,7 @@ window.initializeTicketCheckout = function (options) {
             }
             if (!config) config = settings;
             status.textContent = pending
-                ? 'Resume your previous checkout. Check Square first if you already paid. / 可以继续上次付款；如果已付款，请先检查 Square。'
+                ? 'Resume your previous checkout or change the selection below. Your earlier Square checkout may still be payable; verify it is unpaid before starting another. / 可以继续上次付款或修改下方选择。之前的 Square 付款页面可能仍可付款，开始新付款前请先确认尚未付款。'
                 : settings.environment === 'sandbox'
                     ? 'Sandbox test only. No real payment or ticket. / 仅为沙盒测试，不会产生真实付款或出票。'
                     : 'Secure checkout and receipt provided by Square. / Square 提供安全付款服务和付款收据。';
