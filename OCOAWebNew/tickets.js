@@ -113,10 +113,7 @@
         download.href = image.src;
         download.download = `gala-${item.kind}-${item.ordinal}.png`;
         download.textContent = 'Download QR / 下载二维码';
-        const view = document.createElement('a');
-        view.href = `/ticket/${item.token}`;
-        view.textContent = 'Ticket validity / 门票有效性';
-        section.append(heading, used, image, download, view);
+        section.append(heading, used, image, download);
         return section;
     }
 
@@ -144,6 +141,7 @@
             element('ticketList').replaceChildren();
             element('staffSection').hidden = false;
             if (single) {
+                element('refresh').hidden = false;
                 ticket = result;
                 if (result.checked_in_at) {
                     showWarning('Has been checked in\nor invalid ticket\n\n\n已登记入场\n或门票无效', true);
@@ -164,6 +162,7 @@
                     const cards = result.tickets.map(card);
                     element('ticketList').append(...cards);
                 }
+                element('refresh').hidden = ['free', 'paid'].includes(result.state);
                 if ((result.state === 'pending' || ['pending', 'sending', 'failed'].includes(result.email_state)) && polls++ < 120) {
                     timer = setTimeout(load, 5000);
                 }
@@ -180,6 +179,7 @@
             staffControls();
         } catch (error) {
             console.error('Unable to load tickets:', error.name);
+            element('refresh').hidden = Boolean(match && match[1] === 'tickets' && element('ticketList').children.length);
             status.className = 'error';
             status.textContent = error.message;
             if (match && match[1] === 'ticket' && error.status === 404) showWarning('Invalid ticket / 门票无效');

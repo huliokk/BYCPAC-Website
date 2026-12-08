@@ -571,11 +571,14 @@ test('booking email correction stays staff-only, preserves QR cards on session f
     let signedIn = false;
     let sessionFails = true;
     let emailState = 'failed';
+    let bookingState = 'pending';
+    let bookingFails = false;
+    let scheduledLoad;
     let submitted;
     const context = {
         document: { getElementById: get, createElement: element },
         location: { pathname: `/tickets/${token}` }, AbortSignal, console,
-        setTimeout: () => 1, clearTimeout: () => {},
+        setTimeout: callback => { scheduledLoad = callback; return 1; }, clearTimeout: () => {},
         fetch: async (path, options) => {
             if (path === '/api/staff/session') return sessionFails
                 ? new Response(JSON.stringify({ error: 'Staff session temporarily unavailable.' }), { status: 503 })
@@ -586,14 +589,31 @@ test('booking email correction stays staff-only, preserves QR cards on session f
                 emailState = 'accepted';
                 return json({ emailState: 'pending' });
             }
-            return json({ state: 'free', environment: 'sandbox', adults: 1, children: 1,
+            if (bookingFails) return new Response(JSON.stringify({ error: 'Registration temporarily unavailable.' }), { status: 503 });
+            return json({ state: bookingState, environment: 'sandbox', adults: 1, children: 1,
                 expected_cents: 0, order_id: 'test-order', email_state: emailState,
-                tickets: [{ token, ordinal: 1, kind: 'adult' }, { token: 'b'.repeat(48), ordinal: 2, kind: 'child' }] });
+                tickets: bookingState === 'pending' ? [] :
+                    [{ token, ordinal: 1, kind: 'adult' }, { token: 'b'.repeat(48), ordinal: 2, kind: 'child' }] });
         }
     };
     vm.runInNewContext(fs.readFileSync(require.resolve('./tickets.js'), 'utf8'), context);
     await new Promise(resolve => setImmediate(resolve));
+    assert.equal(get('refresh').hidden, false);
+    bookingState = 'free';
+    await get('refresh').handlers.click();
     assert.equal(get('ticketList').children.length, 2);
+    assert.equal(get('refresh').hidden, true);
+    for (const card of get('ticketList').children) {
+        assert.ok(card.children.some(child => child.src && child.src.endsWith('/qr.png')));
+        assert.ok(card.children.some(child => child.download && child.href.endsWith('/qr.png')));
+        assert.equal(card.children.some(child => child.href && child.href.startsWith('/ticket/')), false);
+    }
+    bookingFails = true;
+    await scheduledLoad();
+    assert.equal(get('ticketList').children.length, 2);
+    assert.equal(get('refresh').hidden, true);
+    assert.match(get('status').textContent, /temporarily unavailable/);
+    bookingFails = false;
     assert.equal(get('emailCorrection').hidden, true);
     assert.match(get('staffStatus').textContent, /temporarily unavailable/);
     get('staffPassword').value = config.staffPassword;
