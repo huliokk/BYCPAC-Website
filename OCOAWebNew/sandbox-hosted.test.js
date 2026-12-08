@@ -34,8 +34,9 @@ test('creates a Square sandbox order with server-priced ticket and donation line
         assert.equal(options.headers.Authorization, 'Bearer secret');
         order = JSON.parse(options.body);
         return new Response(JSON.stringify({
-            payment_link: { url: 'https://sandbox.square.link/u/example', order_id: 'order-123' },
+            payment_link: { id: 'link-123', url: 'https://sandbox.square.link/u/example', order_id: 'order-123' },
             related_resources: { orders: [{ id: 'order-123', location_id: 'location',
+                reference_id: order.order.reference_id,
                 total_money: { amount: order.order.line_items.reduce((sum, item) => sum + Number(item.quantity) * item.base_price_money.amount, 0), currency: 'USD' } }] }
         }));
     }, async base => {

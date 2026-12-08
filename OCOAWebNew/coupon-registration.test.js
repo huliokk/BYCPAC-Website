@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { registerWithCoupon } = require('./coupon-registration');
-const { couponError } = require('./coupon-store');
+const { CouponStore, couponError } = require('./coupon-store');
 
 const config = { environment: 'sandbox', accessToken: 'test-token', locationId: 'test-location' };
 const input = { adults: 2, children: 3, donationCents: 0, couponCode: 'GalaFreeAdmission',
@@ -33,6 +33,34 @@ function memoryStore() {
 function zeroOrder(id, state = 'OPEN', amount = 0) {
     return { id, state, location_id: config.locationId, total_money: { amount, currency: 'USD' } };
 }
+
+test('coupon reservation release requires the exact canceled Square order and payment link', async () => {
+    const calls = [];
+    const client = {
+        async query(sql, parameters) {
+            calls.push({ sql, parameters });
+            if (sql.startsWith('SELECT reserved')) return { rows: [{ reserved: 5 }] };
+            if (sql.startsWith('SELECT tickets')) return { rows: [{ tickets: 2,
+                response: { orderId: 'canceled-order', paymentLinkId: 'canceled-link' } }] };
+            if (sql.startsWith('DELETE FROM')) return { rows: [{ tickets: 2 }] };
+            if (sql.startsWith('UPDATE gala_coupon_capacity')) return { rowCount: 1, rows: [{ reserved: 3 }] };
+            return { rowCount: 0, rows: [] };
+        },
+        release() {}
+    };
+    const store = Object.create(CouponStore.prototype);
+    store.pool = { connect: async () => client };
+    assert.equal(await store.release('campaign', input.idempotencyKey, 'canceled-order', 'canceled-link'), true);
+    assert.ok(calls.some(call => call.sql.startsWith('DELETE FROM gala_coupon_reservations')));
+    assert.ok(calls.some(call => call.sql.startsWith('UPDATE gala_coupon_capacity')));
+    assert.ok(calls.some(call => call.sql === 'COMMIT'));
+
+    calls.length = 0;
+    await assert.rejects(store.release('campaign', input.idempotencyKey, 'canceled-order', 'other-link'),
+        /does not match/);
+    assert.ok(!calls.some(call => call.sql.startsWith('DELETE FROM gala_coupon_reservations')));
+    assert.ok(calls.some(call => call.sql === 'ROLLBACK'));
+});
 
 test('free mixed admission creates and completes a zero-total Square order and replays confirmation without another order', async () => {
     const store = memoryStore();
@@ -65,8 +93,9 @@ test('coupon checkout adds the convenience fee to the donation and preserves zer
         assert.equal(body.checkout_options.enable_coupon, false);
         assert.equal(body.checkout_options.accepted_payment_methods.bank_account, false);
         return new Response(JSON.stringify({
-            payment_link: { url: 'https://sandbox.square.link/u/donation', order_id: 'donation-order' },
-            related_resources: { orders: [zeroOrder('donation-order', 'OPEN', 1296)] }
+            payment_link: { id: 'donation-link', url: 'https://sandbox.square.link/u/donation', order_id: 'donation-order' },
+            related_resources: { orders: [{ ...zeroOrder('donation-order', 'OPEN', 1296),
+                reference_id: body.order.reference_id }] }
         }));
     });
     assert.equal(result.amountCents, 1296);

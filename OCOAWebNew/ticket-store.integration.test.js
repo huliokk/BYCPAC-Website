@@ -30,9 +30,11 @@ test('PostgreSQL persists unique confirmed tickets, atomic admission and leased 
             assert.equal(row.registrant_email, input.registrantEmail);
             assert.deepEqual((await stores[0].booking(row.booking_token)).tickets, []);
             await assert.rejects(stores[0].begin({ ...input, children: 2 }, 9634), /different registration/);
-            await stores[0].attachOrder(row.id, { orderId: 'test-order', url: 'https://sandbox.square.link/u/test' });
+            await stores[0].attachOrder(row.id, { orderId: 'test-order', paymentLinkId: 'test-link',
+                url: 'https://sandbox.square.link/u/test' });
             await stores[1].attachOrder(row.id, { orderId: 'test-order' });
             assert.equal((await stores[0].byId(row.id)).checkout_url, 'https://sandbox.square.link/u/test');
+            assert.equal((await stores[0].byId(row.id)).payment_link_id, 'test-link');
             await assert.rejects(stores[0].attachOrder(row.id, { orderId: 'different-order' }), /identity changed/);
             await Promise.all(Array.from({ length: 10 }, (_, index) => stores[index % 2].confirm(row.id, 'paid', 'test-payment')));
             const tickets = await stores[0].tickets(row.id);

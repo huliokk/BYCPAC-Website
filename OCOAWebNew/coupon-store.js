@@ -89,6 +89,45 @@ class CouponStore {
         if (result.rowCount !== 1) throw new Error('Coupon reservation could not be saved.');
     }
 
+    async release(campaign, key, orderId, paymentLinkId) {
+        const client = await this.pool.connect();
+        try {
+            await client.query('BEGIN');
+            const capacity = await client.query('SELECT reserved FROM gala_coupon_capacity WHERE campaign = $1 FOR UPDATE', [campaign]);
+            if (capacity.rows.length !== 1) throw new Error('Coupon campaign is not initialized.');
+            const previous = await client.query(
+                'SELECT tickets, response FROM gala_coupon_reservations WHERE campaign = $1 AND checkout_key = $2 FOR UPDATE',
+                [campaign, key]);
+            if (!previous.rows.length) {
+                await client.query('COMMIT');
+                return false;
+            }
+            const response = previous.rows[0].response;
+            if (!response || response.orderId !== orderId || response.paymentLinkId !== paymentLinkId ||
+                response.registered === true) {
+                throw new Error('Coupon reservation does not match the canceled Square order.');
+            }
+            const removed = await client.query(
+                'DELETE FROM gala_coupon_reservations WHERE campaign = $1 AND checkout_key = $2 RETURNING tickets',
+                [campaign, key]);
+            const updated = await client.query(
+                'UPDATE gala_coupon_capacity SET reserved = reserved - $2 WHERE campaign = $1 AND reserved >= $2 RETURNING reserved',
+                [campaign, removed.rows[0].tickets]);
+            if (updated.rowCount !== 1) throw new Error('Coupon reservation capacity could not be released.');
+            await client.query('COMMIT');
+            return true;
+        } catch (error) {
+            try {
+                await client.query('ROLLBACK');
+            } catch (rollbackError) {
+                console.error('Coupon release rollback failed:', rollbackError.code || rollbackError.name);
+            }
+            throw error;
+        } finally {
+            client.release();
+        }
+    }
+
     close() {
         return this.pool.end();
     }

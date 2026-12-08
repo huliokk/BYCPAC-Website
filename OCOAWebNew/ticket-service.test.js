@@ -46,7 +46,7 @@ test('new Early Bird checkout validates email, fee and deadline while preserving
             ['2027 Gala - Adult ticket', 2500], ['2027 Gala - Child ticket', 1500],
             ['Optional donation', 1234], ['Convenience fee (5%)', 387]
         ]);
-        return json({ payment_link: { order_id: 'order-1', url: 'https://sandbox.square.link/u/test' },
+        return json({ payment_link: { id: 'link-1', order_id: 'order-1', url: 'https://sandbox.square.link/u/test' },
             related_resources: { orders: [{ ...order(), total_money: { amount: 8121, currency: 'USD' } }] } });
     });
     const selected = { ...input, pricingVersion: 2, couponCode: 'Early Bird', confirmRegistrantEmail: 'qr@example.com' };
@@ -67,7 +67,7 @@ test('new Early Bird checkout validates email, fee and deadline while preserving
 function fixture() {
     const registration = { id: 'registration-1', checkout_key: key, booking_token: token, ...input,
         registrant_name: input.registrantName, registrant_email: input.registrantEmail,
-        expected_cents: 8034, state: 'pending', order_id: null, checkout_url: null, email_state: 'none',
+        expected_cents: 8034, state: 'pending', order_id: null, payment_link_id: null, checkout_url: null, email_state: 'none',
         email_key: key };
     const confirmations = [];
     const tickets = [1, 2, 3].map((ordinal, index) => ({ ordinal, kind: ordinal <= 2 ? 'adult' : 'child',
@@ -86,6 +86,7 @@ function fixture() {
             assert.equal(id, registration.id);
             if (registration.order_id && registration.order_id !== result.orderId) throw new Error('Order changed.');
             registration.order_id = result.orderId;
+            if (result.paymentLinkId) registration.payment_link_id = result.paymentLinkId;
             if (result.url) registration.checkout_url = result.url;
         },
         confirm: async (id, state, paymentId) => {
@@ -136,7 +137,7 @@ test('checkout persists contact and redirect, but creating a paid link never con
         assert.equal(body.checkout_options.redirect_url, `${config.publicOrigin}/tickets/${token}`);
         assert.deepEqual(body.order.line_items.map(item => [item.quantity, item.base_price_money.amount]),
             [['2', 2600], ['1', 1600], ['1', 1234]]);
-        return json({ payment_link: { order_id: 'order-1', url: 'https://sandbox.square.link/u/test' },
+        return json({ payment_link: { id: 'link-1', order_id: 'order-1', url: 'https://sandbox.square.link/u/test' },
             related_resources: { orders: [order()] } });
     });
     await assert.rejects(service.checkout({ ...input, registrantEmail: '' }), /valid email/);
@@ -144,6 +145,7 @@ test('checkout persists contact and redirect, but creating a paid link never con
     const result = await service.checkout({ ...input, idempotencyKey: key.toUpperCase(), registrantName: ' QR Test ' });
     assert.equal(result.ticketStatus, 'pending');
     assert.equal(result.registrationPath, `/tickets/${token}`);
+    assert.equal(typeof result.cancelToken, 'string');
     assert.equal(registration.registrant_name, 'QR Test');
     assert.equal(confirmations.length, 0);
     assert.deepEqual(await service.checkout(input), result);

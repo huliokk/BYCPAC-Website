@@ -4,7 +4,7 @@ const { createHmac, createHash, timingSafeEqual } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const QRCode = require('qrcode');
 const { livePricing, legacyPricing, earlyBirdCode, earlyBirdDeadline, pricingForCoupon,
-    validSelection, amountCents, createPaymentLink, verifyOrder } = require('./ticket-order');
+    validSelection, amountCents, createPaymentLink, createCancellationToken, verifyOrder } = require('./ticket-order');
 const { couponCode, validContact, normalizeRegistration, registerWithCoupon } = require('./coupon-registration');
 const { couponError } = require('./coupon-store');
 const { createStoredGmailSender } = require('./gmail-oauth');
@@ -88,6 +88,8 @@ class TicketService {
             registration = await this.store.byId(registration.id);
         }
         return { ...(registration.checkout_url ? { url: registration.checkout_url } : {}),
+            ...(registration.payment_link_id ? { cancelToken: createCancellationToken(this.config,
+                { id: registration.payment_link_id, order_id: registration.order_id }, normalized) } : {}),
             registered: registration.state === 'free', orderId: registration.order_id, amountCents: registration.expected_cents,
             environment: this.config.environment, ticketStatus: registration.state, registrationPath };
     }

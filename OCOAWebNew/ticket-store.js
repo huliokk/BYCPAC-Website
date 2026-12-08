@@ -28,6 +28,7 @@ class TicketStore {
                 registrant_name TEXT NOT NULL,
                 registrant_email TEXT NOT NULL,
                 order_id TEXT,
+                payment_link_id TEXT,
                 checkout_url TEXT,
                 payment_id TEXT,
                 payment_status TEXT NOT NULL DEFAULT 'PENDING',
@@ -55,6 +56,8 @@ class TicketStore {
             );
             ALTER TABLE gala_ticket_registrations
                 ADD COLUMN IF NOT EXISTS email_history JSONB NOT NULL DEFAULT '[]'::jsonb;
+            ALTER TABLE gala_ticket_registrations
+                ADD COLUMN IF NOT EXISTS payment_link_id TEXT;
             ALTER TABLE gala_ticket_registrations
                 ADD COLUMN IF NOT EXISTS email_provider TEXT CHECK (email_provider IN ('resend','gmail'));
             ALTER TABLE gala_ticket_registrations
@@ -130,13 +133,18 @@ class TicketStore {
 
     async attachOrder(id, result) {
         return this.transaction(async client => {
-            const current = await client.query('SELECT order_id FROM gala_ticket_registrations WHERE campaign = $1 AND id = $2 FOR UPDATE',
+            const current = await client.query('SELECT order_id,payment_link_id FROM gala_ticket_registrations WHERE campaign = $1 AND id = $2 FOR UPDATE',
                 [this.campaign, id]);
-            if (!current.rows.length || (current.rows[0].order_id && current.rows[0].order_id !== result.orderId)) {
+            if (!current.rows.length ||
+                (current.rows[0].order_id && current.rows[0].order_id !== result.orderId) ||
+                (current.rows[0].payment_link_id && result.paymentLinkId &&
+                    current.rows[0].payment_link_id !== result.paymentLinkId)) {
                 throw new Error('Registration order identity changed.');
             }
-            await client.query('UPDATE gala_ticket_registrations SET order_id = $2, checkout_url = COALESCE($3,checkout_url) WHERE id = $1',
-                [id, result.orderId, result.url || null]);
+            await client.query(`UPDATE gala_ticket_registrations
+                SET order_id = $2, checkout_url = COALESCE($3,checkout_url),
+                    payment_link_id = COALESCE($4,payment_link_id) WHERE id = $1`,
+            [id, result.orderId, result.url || null, result.paymentLinkId || null]);
         });
     }
 

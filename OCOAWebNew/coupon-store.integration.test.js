@@ -89,6 +89,19 @@ test('PostgreSQL upgrades the old 20-ticket constraint while preserving complete
             const newKey = randomUUID();
             await stores[0].reserve(campaign, newKey, newKey, 10);
             assert.equal(await stores[1].remaining(campaign), 70);
+            const paymentKey = randomUUID();
+            await stores[0].reserve(campaign, paymentKey, paymentKey, 2);
+            await stores[0].save(campaign, paymentKey, {
+                orderId: 'canceled-payment-order', paymentLinkId: 'canceled-payment-link'
+            });
+            assert.equal(await stores[1].remaining(campaign), 68);
+            await assert.rejects(stores[1].release(campaign, paymentKey, 'canceled-payment-order', 'other-link'),
+                /does not match/);
+            assert.equal(await stores[0].remaining(campaign), 68);
+            assert.equal(await stores[1].release(campaign, paymentKey, 'canceled-payment-order', 'canceled-payment-link'), true);
+            assert.equal(await stores[0].remaining(campaign), 70);
+            assert.equal(await stores[0].release(campaign, paymentKey, 'canceled-payment-order', 'canceled-payment-link'), false);
+            assert.equal(await stores[1].remaining(campaign), 70);
             await assert.rejects(stores[0].pool.query(
                 'UPDATE gala_coupon_capacity SET reserved = 101 WHERE campaign = $1', [campaign]),
                 error => error.code === '23514');

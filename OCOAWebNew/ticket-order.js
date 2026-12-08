@@ -1,5 +1,7 @@
 'use strict';
 
+const { createHmac, timingSafeEqual } = require('node:crypto');
+
 const legacyPricing = Object.freeze({ adultCents: 2600, childCents: 1600, maxTickets: 10, maxDonationCents: 50000 });
 const livePricing = Object.freeze({ ...legacyPricing, adultCents: 3000, childCents: 2000, feePercent: 5 });
 const earlyBirdPricing = Object.freeze({ ...livePricing, adultCents: 2500, childCents: 1500 });
@@ -38,6 +40,85 @@ function checkoutError(message, rejected = false) {
     return error;
 }
 
+function createCancellationToken(config, link, input) {
+    const payload = Buffer.from(JSON.stringify({
+        environment: config.environment,
+        linkId: link.id,
+        orderId: link.order_id,
+        checkoutKey: input.idempotencyKey.toLowerCase(),
+        couponCode: input.couponCode || ''
+    })).toString('base64url');
+    const signature = createHmac('sha256', config.accessToken).update(payload).digest('base64url');
+    return `${payload}.${signature}`;
+}
+
+function decodeCancellationToken(config, token) {
+    if (typeof token !== 'string' || token.length > 2048) {
+        throw Object.assign(checkoutError('Invalid cancellation request.', true), { status: 400 });
+    }
+    const parts = /^([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/.exec(token);
+    if (!parts) throw Object.assign(checkoutError('Invalid cancellation request.', true), { status: 400 });
+    const expected = createHmac('sha256', config.accessToken).update(parts[1]).digest();
+    const received = Buffer.from(parts[2], 'base64url');
+    if (received.length !== expected.length || !timingSafeEqual(received, expected)) {
+        throw Object.assign(checkoutError('Invalid cancellation request.', true), { status: 400 });
+    }
+    let payload;
+    try {
+        payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+        throw Object.assign(checkoutError('Invalid cancellation request.', true), { status: 400 });
+    }
+    if (!payload || payload.environment !== config.environment ||
+        typeof payload.linkId !== 'string' || !/^[A-Za-z0-9_-]{1,192}$/.test(payload.linkId) ||
+        typeof payload.orderId !== 'string' || !/^[A-Za-z0-9_-]{1,192}$/.test(payload.orderId) ||
+        typeof payload.checkoutKey !== 'string' ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(payload.checkoutKey) ||
+        !['', 'Early Bird', 'GalaFreeAdmission'].includes(payload.couponCode)) {
+        throw Object.assign(checkoutError('Invalid cancellation request.', true), { status: 400 });
+    }
+    return payload;
+}
+
+async function cancelPaymentLink(config, token, squareFetch = fetch) {
+    const payload = decodeCancellationToken(config, token);
+    const origin = config.environment === 'sandbox' ? 'https://connect.squareupsandbox.com' : 'https://connect.squareup.com';
+    const headers = { Authorization: `Bearer ${config.accessToken}`, 'Square-Version': '2025-10-16',
+        'Content-Type': 'application/json' };
+    const path = `/v2/online-checkout/payment-links/${encodeURIComponent(payload.linkId)}`;
+    let response;
+    try {
+        response = await squareFetch(origin + path, { method: 'DELETE', headers, signal: AbortSignal.timeout(15000) });
+    } catch (error) {
+        console.error('Square checkout cancellation request failed:', error.name);
+    }
+    if (response && response.ok) {
+        const result = await response.json();
+        if (result.id !== payload.linkId || result.cancelled_order_id !== payload.orderId) {
+            throw checkoutError('Square did not confirm cancellation of the previous checkout.');
+        }
+        return payload;
+    }
+    if (response) console.error(`Square checkout cancellation returned HTTP ${response.status}.`);
+    const orderResponse = await squareFetch(`${origin}/v2/orders/${encodeURIComponent(payload.orderId)}`,
+        { headers, signal: AbortSignal.timeout(15000) });
+    if (!orderResponse.ok) {
+        console.error(`Square checkout cancellation verification returned HTTP ${orderResponse.status}.`);
+        throw checkoutError('Could not verify the previous Square checkout. Your form remains locked; retry or contact the organizer.');
+    }
+    const { order } = await orderResponse.json();
+    if (!order || order.id !== payload.orderId || order.location_id !== config.locationId ||
+        order.reference_id !== payload.checkoutKey) {
+        throw checkoutError('Could not verify the previous Square checkout. Your form remains locked; contact the organizer.');
+    }
+    if (order.state === 'CANCELED') return payload;
+    if (order.state === 'COMPLETED') {
+        throw Object.assign(checkoutError('Square reports the previous checkout was paid. Check your registration before making changes.'), { status: 409 });
+    }
+    throw Object.assign(checkoutError('Square could not disable the previous checkout. Your form remains locked; contact the organizer.'), { status: 409 });
+}
+
 function buildOrder(config, input, pricing, details = {}) {
     const lineItems = [];
     if (input.adults) lineItems.push({ name: '2027 Gala - Adult ticket', quantity: String(input.adults), base_price_money: { amount: pricing.adultCents, currency: 'USD' } });
@@ -50,7 +131,7 @@ function buildOrder(config, input, pricing, details = {}) {
             if (item.name !== 'Optional donation' && item.name !== 'Convenience fee (5%)') item.note = details.note;
         }
     }
-    return { location_id: config.locationId, reference_id: input.idempotencyKey, line_items: lineItems,
+    return { location_id: config.locationId, reference_id: input.idempotencyKey.toLowerCase(), line_items: lineItems,
         ...(details.metadata ? { metadata: details.metadata } : {}) };
 }
 
@@ -89,7 +170,9 @@ async function createPaymentLink(config, input, pricing, squareFetch = fetch, de
     }
     const result = await response.json();
     const link = result.payment_link;
-    if (!link || typeof link.url !== 'string' || typeof link.order_id !== 'string' || !link.order_id) {
+    if (!link || typeof link.id !== 'string' || !/^[A-Za-z0-9_-]{1,192}$/.test(link.id) ||
+        typeof link.url !== 'string' || typeof link.order_id !== 'string' ||
+        !/^[A-Za-z0-9_-]{1,192}$/.test(link.order_id)) {
         throw checkoutError('Square returned an incomplete checkout.');
     }
     const url = new URL(link.url);
@@ -101,8 +184,13 @@ async function createPaymentLink(config, input, pricing, squareFetch = fetch, de
     const order = Array.isArray(orders) ? orders.find(candidate => candidate && candidate.id === link.order_id) : null;
     const total = amountCents(input, pricing);
     verifyOrder(order, config, total, link.order_id);
-    return { url: url.href, orderId: link.order_id, amountCents: total, environment: config.environment };
+    if (order.reference_id !== input.idempotencyKey) {
+        throw checkoutError('Square checkout reference could not be verified.');
+    }
+    return { url: url.href, orderId: link.order_id, paymentLinkId: link.id,
+        cancelToken: createCancellationToken(config, link, input), amountCents: total, environment: config.environment };
 }
 
 module.exports = { livePricing, legacyPricing, sandboxPricing, earlyBirdPricing, earlyBirdCode, earlyBirdDeadline,
-    pricingForCoupon, validSelection, amountCents, createPaymentLink, buildOrder, verifyOrder };
+    pricingForCoupon, validSelection, amountCents, createPaymentLink, createCancellationToken,
+    cancelPaymentLink, buildOrder, verifyOrder };

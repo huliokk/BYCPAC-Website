@@ -33,8 +33,9 @@ function post(base, input = selection, origin = 'https://ocoa.example') {
 function squareResponse(body, changes = {}) {
     const total = body.order.line_items.reduce((sum, item) => sum + Number(item.quantity) * item.base_price_money.amount, 0);
     return new Response(JSON.stringify({
-        payment_link: { url: 'https://square.link/u/example', order_id: 'order-123' },
-        related_resources: { orders: [{ id: 'order-123', location_id: 'location', total_money: { amount: total, currency: 'USD' } }] },
+        payment_link: { id: 'link-123', url: 'https://square.link/u/example', order_id: 'order-123' },
+        related_resources: { orders: [{ id: 'order-123', location_id: 'location',
+            reference_id: body.order.reference_id, total_money: { amount: total, currency: 'USD' } }] },
         ...changes
     }));
 }
@@ -52,7 +53,9 @@ test('creates production checkout with exact adult, child and donation total and
             earlyBirdAdultCents: 2500, earlyBirdChildCents: 1500, earlyBirdCode: 'Early Bird',
             earlyBirdDeadline: Date.parse('2027-01-01T05:00:00Z'), feePercent: 5 });
         const response = await post(base, { ...selection, amount: 1, adultCents: 1 });
-        assert.deepEqual(await response.json(), {
+        const { cancelToken, ...result } = await response.json();
+        assert.equal(typeof cancelToken, 'string');
+        assert.deepEqual(result, {
             url: 'https://square.link/u/example', orderId: 'order-123', amountCents: 13896, environment: 'production'
         });
         assert.deepEqual(request.order.line_items.map(item => [item.quantity, item.base_price_money]), [
@@ -127,6 +130,86 @@ test('does not redirect to an unverified total, location, or sandbox URL and han
             assert.equal(result.rejected, mode === 'rejected');
         }
     });
+});
+
+test('cancellation tokens disable only their Square link and retries verify the canceled order', async () => {
+    let deleteCalls = 0;
+    let verifyCalls = 0;
+    await withServer(async (url, options) => {
+        if (options.method === 'POST') return squareResponse(JSON.parse(options.body));
+        if (options.method === 'DELETE') {
+            deleteCalls++;
+            if (deleteCalls === 1) return new Response(JSON.stringify({
+                id: 'link-123', cancelled_order_id: 'order-123'
+            }));
+            return new Response('{}', { status: 404 });
+        }
+        verifyCalls++;
+        return new Response(JSON.stringify({ order: { id: 'order-123', location_id: 'location',
+            reference_id: key, state: 'CANCELED' } }));
+    }, async base => {
+        const created = await (await post(base)).json();
+        assert.equal(typeof created.cancelToken, 'string');
+        assert.equal(created.paymentLinkId, undefined);
+        const cancel = async cancelToken => fetch(`${base}/api/payment-link/cancel`, {
+            method: 'POST', headers: { Origin: 'https://ocoa.example', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ cancelToken })
+        });
+        const first = await cancel(created.cancelToken);
+        assert.equal(first.status, 200);
+        assert.deepEqual(await first.json(), { cancelled: true });
+        const retry = await cancel(created.cancelToken);
+        assert.equal(retry.status, 200);
+        assert.deepEqual(await retry.json(), { cancelled: true });
+        assert.equal(deleteCalls, 2);
+        assert.equal(verifyCalls, 1);
+        const [payload, signature] = created.cancelToken.split('.');
+        const altered = `${payload}.${signature[0] === 'A' ? 'B' : 'A'}${signature.slice(1)}`;
+        assert.equal((await cancel(altered)).status, 400);
+        assert.equal(deleteCalls, 2);
+    });
+});
+
+test('does not unlock checkout when Square cannot confirm a canceled order', async () => {
+    for (const state of ['OPEN', 'COMPLETED']) {
+        await withServer(async (url, options) => {
+            if (options.method === 'POST') return squareResponse(JSON.parse(options.body));
+            if (options.method === 'DELETE') return new Response('{}', { status: 404 });
+            return new Response(JSON.stringify({ order: { id: 'order-123', location_id: 'location',
+                reference_id: key, state } }));
+        }, async base => {
+            const created = await (await post(base)).json();
+            const response = await fetch(`${base}/api/payment-link/cancel`, {
+                method: 'POST', headers: { Origin: 'https://ocoa.example', 'Content-Type': 'application/json' },
+                body: JSON.stringify({ cancelToken: created.cancelToken })
+            });
+            assert.equal(response.status, 409);
+            assert.match((await response.json()).error, state === 'COMPLETED' ? /was paid/ : /could not disable/);
+        });
+    }
+});
+
+test('releases a complimentary ticket reservation only after Square cancellation', async () => {
+    let released;
+    const couponStore = {
+        reserve: async () => null,
+        save: async () => {},
+        release: async (...args) => { released = args; }
+    };
+    await withServer(async (url, options) => {
+        if (options.method === 'POST') return squareResponse(JSON.parse(options.body));
+        return new Response(JSON.stringify({ id: 'link-123', cancelled_order_id: 'order-123' }));
+    }, async base => {
+        const input = { ...selection, couponCode: 'GalaFreeAdmission',
+            registrantName: 'Test Registration', registrantEmail: 'test@example.com' };
+        const created = await (await post(base, input)).json();
+        assert.equal(created.amountCents, 1296);
+        assert.equal((await fetch(`${base}/api/payment-link/cancel`, {
+            method: 'POST', headers: { Origin: 'https://ocoa.example', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ cancelToken: created.cancelToken })
+        })).status, 200);
+        assert.deepEqual(released, ['production:location:2027-gala', key, 'order-123', 'link-123']);
+    }, couponStore);
 });
 
 test('throttles checkout creation rather than flooding Square', async () => {
@@ -243,15 +326,15 @@ async function setupPage(responses, storage = new Map(), settings = pricing) {
     const booking = { hidden: true };
     const error = {};
     const registrantHelp = { hidden: true };
-    const reset = { hidden: true, disabled: false, addEventListener(event, handler) { this.click = handler; } };
     const elements = { ticketForm: form, ticketAdults: adults, ticketChildren: children, ticketDonation: donation,
         ticketTotal: total, ticketStatus: status, ticketPayButton: button, ticketError: error,
         ticketCoupon: coupon, ticketApplyCoupon: apply, ticketCouponFields: {}, ticketCouponStatus: { textContent: '' },
         ticketRegistrantFields: {}, ticketRegistrantName: name, ticketRegistrantEmail: email,
-        ticketConfirmRegistrantEmail: confirmEmail, ticketRegistrantHelp: registrantHelp, ticketReset: reset,
+        ticketConfirmRegistrantEmail: confirmEmail, ticketRegistrantHelp: registrantHelp,
         ticketFee: {}, ticketConfirmation: confirmation,
         ticketBooking: booking, ticketRecordHelp: {} };
     const requests = [];
+    const cancelRequests = [];
     const lookups = [];
     const alerts = [];
     let redirected;
@@ -265,6 +348,11 @@ async function setupPage(responses, storage = new Map(), settings = pricing) {
             removeItem: name => storage.delete(name) },
         fetch: async (url, options) => {
             if (url === '/api/checkout-config') return { ok: true, json: async () => ({ ...settings }) };
+            if (url === '/api/payment-link/cancel') {
+                cancelRequests.push(JSON.parse(options.body));
+                const next = responses.shift();
+                return { ok: next.ok, json: async () => next.body };
+            }
             if (url.startsWith('/api/registrations/')) lookups.push(url);
             else requests.push(JSON.parse(options.body));
             const next = responses.shift();
@@ -273,8 +361,9 @@ async function setupPage(responses, storage = new Map(), settings = pricing) {
     vm.runInNewContext(fs.readFileSync(require.resolve('./ticket-checkout.js'), 'utf8'), context);
     await context.window.initializeTicketCheckout({ prefix: 'ticket', formId: 'ticketForm',
         configEndpoint: '/api/checkout-config', paymentEndpoint: '/api/payment-link', couponEndpoint: '/api/coupon-check',
+        cancelEndpoint: '/api/payment-link/cancel',
         adultCents: settings.adultCents, childCents: settings.childCents, storageKey: 'checkout-test' });
-    return { form, adults, children, donation, total, button, status, error, alerts, requests, lookups, storage, coupon, name, email, confirmEmail, registrantHelp, reset, apply, confirmation, booking, pageshow,
+    return { form, adults, children, donation, total, button, status, error, alerts, requests, cancelRequests, lookups, storage, coupon, name, email, confirmEmail, registrantHelp, apply, confirmation, booking, pageshow,
         fee: elements.ticketFee,
         couponStatus: elements.ticketCouponStatus, redirect: () => redirected,
         setEnvironment: environment => { settings = { ...settings, environment }; },
@@ -322,7 +411,7 @@ test('new checkout displays the fee, requires matching email, and applies Early 
     assert.equal(page.total.textContent, '$138.96');
 });
 
-test('a saved prior-price checkout is retried at its original amount after pricing changes', async () => {
+test('a legacy pending checkout without a cancellation token stays locked', async () => {
     const settings = { ...pricing, adultCents: 3000, childCents: 2000, ticketPricingVersion: 2,
         feePercent: 5, earlyBirdCode: 'Early Bird', earlyBirdDeadline: Date.parse('2027-01-01T05:00:00Z'),
         earlyBirdAdultCents: 2500, earlyBirdChildCents: 1500, couponEnabled: true, ticketsEnabled: true };
@@ -333,14 +422,14 @@ test('a saved prior-price checkout is retried at its original amount after prici
     })]]);
     const page = await setupPage([
         { ok: true, body: { state: 'pending', environment: 'production' } },
-        { ok: true, body: { orderId: 'old-order', amountCents: 11234, environment: 'production',
-            registrationPath, ticketStatus: 'pending', url: 'https://square.link/u/old' } }
     ], storage, settings);
-    assert.equal(page.total.textContent, '$112.34');
-    assert.equal(page.fee.textContent, '$0.00');
+    assert.equal(page.total.textContent, '$138.96');
+    assert.equal(page.adults.disabled, true);
+    assert.equal(page.button.disabled, true);
+    assert.match(page.status.textContent, /cannot be canceled automatically/);
     await page.form.submit({ preventDefault() {} });
-    assert.deepEqual(page.requests[0], previous);
-    assert.equal(page.redirect(), 'https://square.link/u/old');
+    assert.equal(page.requests.length, 0);
+    assert.equal(page.redirect(), undefined);
 });
 
 test('registration shows exact live total, rejects invalid amounts, and preserves retry key across reloads', async () => {
@@ -354,7 +443,7 @@ test('registration shows exact live total, rejects invalid amounts, and preserve
     await page.form.submit({ preventDefault() {} });
     assert.equal(page.adults.disabled, true);
     const reload = await setupPage([{ ok: true, body: { url: 'https://square.link/u/example',
-        orderId: 'order-123', amountCents: 11234, environment: 'production' } }], page.storage);
+        orderId: 'order-123', amountCents: 11234, environment: 'production', cancelToken: 'signed-token' } }], page.storage);
     await reload.form.submit({ preventDefault() {} });
     assert.deepEqual(page.requests[0], reload.requests[0]);
     assert.equal(reload.redirect(), 'https://square.link/u/example');
@@ -362,30 +451,39 @@ test('registration shows exact live total, rejects invalid amounts, and preserve
     assert.equal(reload.storage.size, 1);
 });
 
-test('buyers can return from Square and change a saved ticket selection', async () => {
+test('buyers can edit their selection only after the previous Square link is canceled', async () => {
     const previous = { ...selection, idempotencyKey: '11111111-1111-4111-8111-111111111111' };
-    const storage = new Map([['checkout-test', JSON.stringify({ request: previous, config: pricing })]]);
+    const storage = new Map([['checkout-test', JSON.stringify({ request: previous, config: pricing, cancelToken: 'signed-token' })]]);
     const page = await setupPage([
+        { ok: true, body: { cancelled: true } },
         { ok: true, body: { url: 'https://square.link/u/new', orderId: 'new-order',
-            amountCents: 11634, environment: 'production' } }
+            amountCents: 4200, environment: 'production', cancelToken: 'new-signed-token' } }
     ], storage);
-    assert.equal(page.adults.disabled, true);
-    assert.equal(page.reset.hidden, false);
-
-    page.reset.click();
-
+    assert.equal(page.cancelRequests.length, 1);
+    assert.deepEqual(page.cancelRequests[0], { cancelToken: 'signed-token' });
     assert.equal(storage.size, 0);
     assert.equal(page.adults.disabled, false);
-    assert.equal(page.reset.hidden, true);
-    assert.match(page.status.textContent, /may still be payable/);
-    page.adults.value = '4';
-    page.children.value = '0';
+    assert.match(page.status.textContent, /checkout canceled/);
+    page.adults.value = '1';
+    page.children.value = '1';
+    page.donation.value = '0';
     page.adults.change();
     await page.form.submit({ preventDefault() {} });
-    assert.equal(page.requests[0].adults, 4);
-    assert.equal(page.requests[0].children, 0);
+    assert.equal(page.requests[0].adults, 1);
+    assert.equal(page.requests[0].children, 1);
     assert.notEqual(page.requests[0].idempotencyKey, previous.idempotencyKey);
     assert.equal(page.redirect(), 'https://square.link/u/new');
+});
+
+test('a failed Square cancellation keeps the fields locked and does not create another checkout', async () => {
+    const previous = { ...selection, idempotencyKey: '11111111-1111-4111-8111-111111111111' };
+    const storage = new Map([['checkout-test', JSON.stringify({ request: previous, config: pricing, cancelToken: 'signed-token' })]]);
+    const page = await setupPage([{ ok: false, body: { error: 'Square reports the previous checkout was paid.' } }], storage);
+    assert.equal(page.adults.disabled, true);
+    assert.equal(page.button.disabled, true);
+    assert.match(page.status.textContent, /previous checkout was paid/);
+    assert.equal(page.requests.length, 0);
+    assert.equal(storage.size, 1);
 });
 
 test('coupon UI keeps donation payable, requires contact and confirms a free order without redirecting', async () => {
@@ -463,7 +561,8 @@ test('registration rejects wrong totals/URLs and allows a fresh selection after 
 
 test('an older sandbox tab requires review before sending a live checkout request', async () => {
     const page = await setupPage([{ ok: true, body: { url: 'https://square.link/u/example',
-        orderId: 'order-123', amountCents: 11234, environment: 'production' } }], new Map(), { ...pricing, environment: 'sandbox' });
+        orderId: 'order-123', amountCents: 11234, environment: 'production', cancelToken: 'signed-token' } }],
+    new Map(), { ...pricing, environment: 'sandbox' });
     page.setEnvironment('production');
     await page.form.submit({ preventDefault() {} });
     assert.equal(page.requests.length, 0);
@@ -476,28 +575,27 @@ test('an older sandbox tab requires review before sending a live checkout reques
     assert.equal(page.redirect(), 'https://square.link/u/example');
 });
 
-test('refresh recovers a sandbox selection without reusing its checkout key for production', async () => {
+test('a checkout from another payment environment remains locked', async () => {
     const previousKey = '8e2c47c4-a188-4e70-958c-fb7dd9426529';
     const storage = new Map([['checkout-test', JSON.stringify({
         request: { ...selection, idempotencyKey: previousKey }, config: { ...pricing, environment: 'sandbox' }
     })]]);
-    const page = await setupPage([{ ok: true, body: { url: 'https://square.link/u/example',
-        orderId: 'order-123', amountCents: 11234, environment: 'production' } }], storage);
-    assert.equal(page.button.disabled, false);
-    assert.equal(page.adults.disabled, false);
+    const page = await setupPage([], storage);
+    assert.equal(page.button.disabled, true);
+    assert.equal(page.adults.disabled, true);
     assert.equal(page.total.textContent, '$112.34');
-    assert.equal(storage.size, 0);
-    assert.match(page.status.textContent, /now accepts real payments/);
+    assert.equal(storage.size, 1);
+    assert.match(page.status.textContent, /Payment environment changed/);
     await page.form.submit({ preventDefault() {} });
-    assert.notEqual(page.requests[0].idempotencyKey, previousKey);
-    assert.equal(page.redirect(), 'https://square.link/u/example');
+    assert.equal(page.requests.length, 0);
+    assert.equal(page.redirect(), undefined);
 });
 
 test('QR registrations require contact for paid orders, retain the booking link and restore contact on retry', async () => {
     const settings = { ...pricing, environment: 'sandbox', couponEnabled: true, ticketsEnabled: true };
     const registrationPath = `/tickets/${'a'.repeat(48)}`;
     const body = { url: 'https://sandbox.square.link/u/example', orderId: 'order-123', amountCents: 11234,
-        environment: 'sandbox', registrationPath, ticketStatus: 'pending' };
+        environment: 'sandbox', registrationPath, ticketStatus: 'pending', cancelToken: 'signed-token' };
     const page = await setupPage([{ ok: true, body }], new Map(), settings);
     assert.equal(page.button.disabled, true);
     page.name.value = 'QR Test Registration';
@@ -511,14 +609,32 @@ test('QR registrations require contact for paid orders, retain the booking link 
     assert.equal(page.redirect(), body.url);
     const reload = await setupPage([
         { ok: true, body: { state: 'pending', environment: 'sandbox' } },
-        { ok: true, body: { ...body, ticketStatus: 'paid' } }
+        { ok: true, body: { cancelled: true } }
     ], page.storage, settings);
     assert.equal(reload.name.value, 'QR Test Registration');
     assert.equal(reload.email.value, 'qr@example.com');
-    assert.equal(reload.booking.hidden, false);
-    await reload.form.submit({ preventDefault() {} });
-    assert.deepEqual(reload.requests[0], page.requests[0]);
-    assert.equal(reload.redirect(), registrationPath);
+    assert.equal(reload.booking.hidden, true);
+    assert.equal(reload.adults.disabled, false);
+    assert.equal(reload.cancelRequests[0].cancelToken, 'signed-token');
+});
+
+test('a ticket checkout without a cancellation token stays locked for organizer review', async () => {
+    const settings = { ...pricing, ticketsEnabled: true };
+    const registrationPath = `/tickets/${'e'.repeat(48)}`;
+    const page = await setupPage([{ ok: true, body: { url: 'https://square.link/u/legacy',
+        orderId: 'legacy-order', amountCents: 11234, environment: 'production',
+        registrationPath, ticketStatus: 'pending' } }], new Map(), settings);
+    page.name.value = 'Legacy Registration';
+    page.email.value = 'legacy@example.com';
+    page.name.change();
+    await page.form.submit({ preventDefault() {} });
+    assert.equal(page.redirect(), undefined);
+    assert.equal(page.adults.disabled, true);
+    assert.equal(page.button.disabled, true);
+    assert.match(page.status.textContent, /cannot be canceled automatically/);
+    const saved = JSON.parse(page.storage.get('checkout-test'));
+    assert.equal(saved.cancelToken, undefined);
+    assert.equal(saved.awaitingResponse, false);
 });
 
 test('confirmed registrations return to a fresh form, including browser back, without creating another purchase', async () => {
@@ -567,7 +683,7 @@ test('unconfirmed registration lookups preserve recovery and never enable a new 
         assert.equal(page.storage.size, 1);
         assert.equal(page.button.disabled, true);
         assert.equal(page.requests.length, 0);
-        assert.match(page.status.textContent, /Checkout is unavailable/);
+        assert.match(page.status.textContent, /Unable to verify previous registration|Invalid previous registration status/);
     }
 });
 
@@ -613,6 +729,7 @@ test('changing ticket features requires review before creating or resuming check
     const storage = new Map([['checkout-test', JSON.stringify({ request: selection, config: settings })]]);
     const reload = await setupPage([], storage, { ...settings, ticketsEnabled: true });
     assert.equal(reload.requests.length, 0);
-    assert.equal(storage.size, 0);
-    assert.match(reload.status.textContent, /previous payment/);
+    assert.equal(storage.size, 1);
+    assert.equal(reload.adults.disabled, true);
+    assert.match(reload.status.textContent, /no cancellation token/);
 });

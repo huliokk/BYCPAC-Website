@@ -3,7 +3,8 @@
 const http = require('node:http');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { livePricing, earlyBirdPricing, earlyBirdCode, earlyBirdDeadline, pricingForCoupon, validSelection, createPaymentLink } = require('./ticket-order');
+const { livePricing, earlyBirdPricing, earlyBirdCode, earlyBirdDeadline, pricingForCoupon, validSelection, createPaymentLink,
+    cancelPaymentLink } = require('./ticket-order');
 const { CouponStore } = require('./coupon-store');
 const { couponCode, registerWithCoupon } = require('./coupon-registration');
 const { TicketStore } = require('./ticket-store');
@@ -175,7 +176,7 @@ function createServer(config, squareFetch = fetch, couponStore, ticketService) {
                 inFlight--;
             }
         }
-        const checkoutPost = ['/api/payment-link', '/api/coupon-check'].includes(url.pathname);
+        const checkoutPost = ['/api/payment-link', '/api/payment-link/cancel', '/api/coupon-check'].includes(url.pathname);
         const staffPost = ['/api/staff/login', '/api/staff/logout'].includes(url.pathname);
         if (req.method === 'POST' && (checkoutPost || staffPost || checkIn || emailCorrection || squareStatus)) {
             if (req.headers.origin !== config.publicOrigin ||
@@ -246,6 +247,27 @@ function createServer(config, squareFetch = fetch, couponStore, ticketService) {
                     return json(503, { error: 'Unable to check coupon availability. Please retry.', rejected: false });
                 }
             }
+            if (url.pathname === '/api/payment-link/cancel') {
+                inFlight++;
+                try {
+                    if (!input || typeof input.cancelToken !== 'string') {
+                        return json(400, { error: 'Invalid cancellation request.' });
+                    }
+                    const canceled = await cancelPaymentLink(config, input.cancelToken, squareFetch);
+                    if (canceled.couponCode === couponCode) {
+                        if (!couponStore) throw Object.assign(new Error('Coupon reservation store is unavailable.'), { status: 503 });
+                        await couponStore.release(`${config.environment}:${config.locationId}:2027-gala`,
+                            canceled.checkoutKey, canceled.orderId, canceled.linkId);
+                    }
+                    return json(200, { cancelled: true });
+                } catch (error) {
+                    console.error('Unable to cancel Square checkout:', error.code || error.name);
+                    return json(error.status || 502, { error: error.status ? error.message :
+                        'Unable to verify cancellation of the previous Square checkout. Your form remains locked; retry or contact the organizer.' });
+                } finally {
+                    inFlight--;
+                }
+            }
             if (!validSelection(input, livePricing)) {
                 return json(400, { error: 'Select 1–10 tickets and a donation from $0 to $500.', rejected: true });
             }
@@ -263,7 +285,8 @@ function createServer(config, squareFetch = fetch, couponStore, ticketService) {
                 const result = ticketService ? await ticketService.checkout(input) : input.couponCode === couponCode
                     ? await registerWithCoupon(config, input, couponStore, squareFetch, {}, pricing)
                     : await createPaymentLink(config, input, pricing, squareFetch);
-                json(200, result);
+                const { paymentLinkId, ...publicResult } = result;
+                json(200, publicResult);
                 wakeEmails();
                 return;
             } catch (error) {

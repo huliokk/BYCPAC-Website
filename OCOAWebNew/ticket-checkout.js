@@ -30,6 +30,9 @@ window.initializeTicketCheckout = function (options) {
     let config;
     let inFlight = false;
     let pending;
+    let cancellationError = '';
+    let blockCheckout = false;
+    let holdForm = false;
 
     function selection() {
         if (!/^\d+$/.test(adults.value) || !/^\d+$/.test(children.value)) return null;
@@ -102,7 +105,7 @@ window.initializeTicketCheckout = function (options) {
         error.textContent = current ? '' : 'Select 1–10 tickets and a donation from $0 to $500 with at most two decimal places. / 请选择 1–10 张门票，捐款为 $0–$500，最多两位小数。';
         const issue = current ? contactIssue(current) : '';
         const hasEmail = current && (current.registrantEmail || current.confirmRegistrantEmail);
-        button.disabled = !config || !current || inFlight || completed ||
+        button.disabled = !config || !current || inFlight || completed || blockCheckout ||
             Boolean(issue && (!emailIssue(current) || !hasEmail));
         if (coupon) {
             couponFields.hidden = !config || (config.ticketPricingVersion !== 2 && config.couponEnabled !== true);
@@ -154,11 +157,15 @@ window.initializeTicketCheckout = function (options) {
     function changeMode(settings) {
         sessionStorage.removeItem(options.storageKey);
         pending = undefined;
+        holdForm = false;
         completed = false;
         if (confirmation) confirmation.hidden = true;
         if (booking) booking.hidden = true;
         config = settings;
         lock(false);
+        holdForm = false;
+        blockCheckout = false;
+        cancellationError = '';
         status.textContent = settings.environment === 'production'
             ? 'The site now accepts real payments. Review your selection and total, then continue to Square. / 网站现已启用真实付款，请检查门票和总额后再前往 Square。'
             : 'The site is now in sandbox mode. Check any previous real payment in Square before starting again. / 网站现为沙盒模式，重新开始前请先检查 Square 中之前的真实付款。';
@@ -203,7 +210,7 @@ window.initializeTicketCheckout = function (options) {
             }
         });
     }
-    if (reset) reset.addEventListener('click', () => {
+    if (reset && !options.cancelEndpoint) reset.addEventListener('click', () => {
         try {
             sessionStorage.removeItem(options.storageKey);
             pending = undefined;
@@ -229,7 +236,7 @@ window.initializeTicketCheckout = function (options) {
                 return;
             }
         }
-        if (!config || inFlight || completed || !current) {
+        if (!config || inFlight || completed || blockCheckout || !current) {
             update();
             return;
         }
@@ -255,7 +262,7 @@ window.initializeTicketCheckout = function (options) {
             stage = 'storage';
             if (!pending) {
                 const request = { ...current, idempotencyKey: crypto.randomUUID() };
-                sessionStorage.setItem(options.storageKey, JSON.stringify({ request, config }));
+                sessionStorage.setItem(options.storageKey, JSON.stringify({ request, config, awaitingResponse: true }));
                 pending = request;
             }
             lock(true);
@@ -283,7 +290,18 @@ window.initializeTicketCheckout = function (options) {
                         !['pending', 'free', 'paid', 'refund_review', 'cancelled'].includes(result.ticketStatus) ||
                         result.amountCents !== amount(pending) || result.environment !== config.environment ||
                         typeof result.orderId !== 'string' || !result.orderId) throw new Error('Invalid ticket registration response.');
-                    sessionStorage.setItem(options.storageKey, JSON.stringify({ request: pending, config, registrationPath: result.registrationPath }));
+                    if (options.cancelEndpoint && result.ticketStatus === 'pending' && typeof result.cancelToken !== 'string') {
+                        sessionStorage.setItem(options.storageKey, JSON.stringify({ request: pending, config,
+                            registrationPath: result.registrationPath, awaitingResponse: false }));
+                        blockCheckout = true;
+                        status.textContent = 'This earlier ticket checkout cannot be canceled automatically. Its fields remain locked to prevent duplicate payment; contact the organizer. / 无法自动取消之前的门票付款页面。为避免重复扣款，表单保持锁定；请联系主办方。';
+                        return;
+                    }
+                    sessionStorage.setItem(options.storageKey, JSON.stringify({ request: pending, config,
+                        registrationPath: result.registrationPath,
+                        ...(!['free', 'paid'].includes(result.ticketStatus) && typeof result.cancelToken === 'string'
+                            ? { cancelToken: result.cancelToken } : {}),
+                        awaitingResponse: false }));
                     if (booking) {
                         booking.href = result.registrationPath;
                         booking.hidden = false;
@@ -311,17 +329,26 @@ window.initializeTicketCheckout = function (options) {
                 if (url.protocol !== 'https:' || url.hostname !== (config.environment === 'sandbox' ? 'sandbox.square.link' : 'square.link') ||
                     url.port || url.username || url.password || !/^\/u\/[a-zA-Z0-9_-]+$/.test(url.pathname) || url.search || url.hash ||
                     result.amountCents !== amount(pending) || result.environment !== config.environment ||
-                    typeof result.orderId !== 'string' || !result.orderId) {
+                    typeof result.orderId !== 'string' || !result.orderId ||
+                    (options.cancelEndpoint && typeof result.cancelToken !== 'string')) {
                     throw new Error('Invalid Square checkout response.');
                 }
+                sessionStorage.setItem(options.storageKey, JSON.stringify({ request: pending, config,
+                    ...(config.ticketsEnabled ? { registrationPath: result.registrationPath } : {}),
+                    ...(typeof result.cancelToken === 'string' ? { cancelToken: result.cancelToken } : {}),
+                    awaitingResponse: false }));
                 window.location.assign(url.href);
             } else if (result.rejected === true) {
                 sessionStorage.removeItem(options.storageKey);
                 pending = undefined;
+                holdForm = false;
+                blockCheckout = false;
                 lock(false);
                 if (config.ticketPricingVersion !== settings.ticketPricingVersion) {
                     config = settings;
                     appliedCode = '';
+                    cancellationError = '';
+                    blockCheckout = false;
                     status.textContent = 'Previous checkout could not be resumed. Review the updated prices before continuing. / 无法继续之前的付款，请先核对更新后的价格。';
                 } else {
                     status.textContent = `${result.error || 'Checkout was rejected. Contact the organizer or try again later.'} / 请求被拒绝，请检查选择或联系主办方。`;
@@ -344,11 +371,17 @@ window.initializeTicketCheckout = function (options) {
     });
 
     async function initialize() {
+        let previousCancelToken;
+        let previousAwaitingResponse = false;
+        let currentSettings;
         inFlight = true;
         config = undefined;
         pending = undefined;
+        holdForm = false;
         completed = false;
         appliedCode = '';
+        cancellationError = '';
+        blockCheckout = false;
         form.reset();
         if (couponStatus) couponStatus.textContent = '';
         if (confirmation) confirmation.hidden = true;
@@ -356,10 +389,20 @@ window.initializeTicketCheckout = function (options) {
         lock(true);
         update();
         try {
-            const settings = await readConfig();
+            holdForm = true;
             const saved = sessionStorage.getItem(options.storageKey);
+            holdForm = Boolean(saved);
+            const settings = await readConfig();
+            currentSettings = settings;
             if (saved) {
                 const previous = JSON.parse(saved);
+                if (previous.cancelToken !== undefined &&
+                    (typeof previous.cancelToken !== 'string' || previous.cancelToken.length > 2048)) {
+                    throw new Error('Stored checkout cancellation token is invalid.');
+                }
+                if (previous.awaitingResponse !== undefined && typeof previous.awaitingResponse !== 'boolean') {
+                    throw new Error('Stored checkout response status is invalid.');
+                }
                 const legacy = previous.config && previous.config.ticketPricingVersion === 1 &&
                     settings.ticketPricingVersion === 2 && previous.config.adultCents === 2600 &&
                     previous.config.childCents === 1600;
@@ -375,6 +418,8 @@ window.initializeTicketCheckout = function (options) {
                 adults.value = String(previous.request.adults);
                 children.value = String(previous.request.children);
                 donation.value = (previous.request.donationCents / 100).toFixed(2);
+                previousCancelToken = previous.cancelToken;
+                previousAwaitingResponse = previous.awaitingResponse === true;
                 if (settings.ticketsEnabled && previous.config.ticketsEnabled) {
                     if (typeof previous.request.registrantName !== 'string' || typeof previous.request.registrantEmail !== 'string') {
                         throw new Error('Stored registration contact is invalid.');
@@ -396,19 +441,32 @@ window.initializeTicketCheckout = function (options) {
                     if (confirmRegistrantEmail) confirmRegistrantEmail.value = previous.request.registrantEmail;
                 }
                 if (!selection()) throw new Error('Stored selection is invalid.');
-                if (Boolean(previous.config.ticketsEnabled) !== Boolean(settings.ticketsEnabled)) {
+                if (previous.config.environment !== settings.environment) {
+                    if (!options.cancelEndpoint) {
+                        changeMode(settings);
+                        update();
+                        return;
+                    }
+                    pending = previous.request;
+                    cancellationError = 'Payment environment changed. The previous checkout cannot be canceled from this payment mode; contact the organizer before making another payment. / 付款环境已更改，无法在当前环境取消之前的付款页面；再次付款前请联系主办方。';
+                    blockCheckout = true;
+                    config = settings;
+                    status.textContent = cancellationError;
+                    return;
+                }
+                const modeChanged = Boolean(previous.config.ticketsEnabled) !== Boolean(settings.ticketsEnabled);
+                if (modeChanged && !options.cancelEndpoint) {
                     changeMode(settings);
                     status.textContent = 'Ticket registration has changed. Check Square for any previous payment before starting again. / 门票登记方式已更新，重新登记前请检查 Square 中之前的付款。';
                     update();
                     return;
                 }
-                if (previous.config.environment !== settings.environment) {
-                    changeMode(settings);
-                    update();
-                    return;
-                }
+                pending = previous.request;
+                cancellationError = !options.cancelEndpoint || previousCancelToken || previousAwaitingResponse ? '' :
+                    'This earlier checkout cannot be canceled automatically. Its fields remain locked to prevent duplicate payment; contact the organizer. / 无法自动取消之前的付款页面。为避免重复扣款，表单保持锁定；请联系主办方。';
+                blockCheckout = Boolean(options.cancelEndpoint) && !previousCancelToken && !previousAwaitingResponse;
                 let confirmed = false;
-                const hasBooking = settings.ticketsEnabled && /^\/tickets\/[0-9a-f]{48}$/.test(previous.registrationPath);
+                const hasBooking = !modeChanged && settings.ticketsEnabled && /^\/tickets\/[0-9a-f]{48}$/.test(previous.registrationPath);
                 if (hasBooking) {
                     const response = await fetch(previous.registrationPath.replace('/tickets/', '/api/registrations/'),
                         { signal: AbortSignal.timeout(15000) });
@@ -424,27 +482,58 @@ window.initializeTicketCheckout = function (options) {
                     sessionStorage.removeItem(options.storageKey);
                     form.reset();
                     appliedCode = '';
+                    pending = undefined;
+                    holdForm = false;
                 } else {
-                    pending = previous.request;
+                    if (modeChanged && !previousCancelToken) {
+                        cancellationError = 'Ticket registration has changed and the earlier checkout has no cancellation token. Its fields remain locked; contact the organizer before paying again. / 门票登记方式已更新，且之前的付款页面没有取消凭证。表单保持锁定，请联系主办方。';
+                        blockCheckout = true;
+                    }
                 }
                 if (booking && hasBooking && !confirmed) {
                     booking.href = previous.registrationPath;
                     booking.hidden = false;
                 }
-                config = pending && legacy ? previous.config : settings;
+                config = settings;
             }
             if (!config) config = settings;
-            status.textContent = pending
-                ? 'Resume your previous checkout or change the selection below. Your earlier Square checkout may still be payable; verify it is unpaid before starting another. / 可以继续上次付款或修改下方选择。之前的 Square 付款页面可能仍可付款，开始新付款前请先确认尚未付款。'
-                : settings.environment === 'sandbox'
+            if (pending && options.cancelEndpoint && !cancellationError && previousCancelToken) {
+                status.textContent = 'Canceling your previous Square checkout… / 正在取消之前的 Square 付款页面…';
+                const response = await fetch(options.cancelEndpoint, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ cancelToken: previousCancelToken }), signal: AbortSignal.timeout(25000)
+                });
+                const result = await response.json();
+                if (!response.ok || result.cancelled !== true) {
+                    blockCheckout = true;
+                    throw new Error(result.error || 'Unable to cancel the previous Square checkout.');
+                }
+                sessionStorage.removeItem(options.storageKey);
+                pending = undefined;
+                holdForm = false;
+                blockCheckout = false;
+                config = currentSettings;
+                if (booking) booking.hidden = true;
+                status.textContent = 'Previous Square checkout canceled. You can now edit your selection. / 之前的 Square 付款页面已取消，现在可以修改购票选择。';
+            } else if (pending && previousAwaitingResponse) {
+                status.textContent = 'The previous checkout response was not saved. Continue to safely recover the same Square checkout. / 上次未能保存付款页面结果，请继续以安全方式恢复同一 Square 付款页面。';
+            } else if (pending && !options.cancelEndpoint) {
+                status.textContent = 'Resume your previous checkout or change the selection below. Your earlier Square checkout may still be payable; verify it is unpaid before starting another. / 可以继续上次付款或修改下方选择。之前的 Square 付款页面可能仍可付款，开始新付款前请先确认尚未付款。';
+            } else if (pending) {
+                status.textContent = cancellationError ||
+                    'This earlier checkout cannot be canceled automatically. Its fields remain locked to prevent duplicate payment; contact the organizer. / 无法自动取消之前的付款页面。为避免重复扣款，表单保持锁定；请联系主办方。';
+            } else status.textContent = settings.environment === 'sandbox'
                     ? 'Sandbox test only. No real payment or ticket. / 仅为沙盒测试，不会产生真实付款或出票。'
                     : 'Secure checkout and receipt provided by Square. / Square 提供安全付款服务和付款收据。';
         } catch (exception) {
             console.error('Checkout initialization failed:', exception.name);
-            status.textContent = 'Checkout is unavailable. If you have an earlier checkout, check its registration or contact the organizer before starting again. / 无法付款。如果您有之前的订单，请先检查登记或联系主办方。';
+            if (pending || holdForm) blockCheckout = true;
+            status.textContent = pending || holdForm
+                ? `${exception.message || 'Unable to cancel the previous Square checkout.'} / 无法取消之前的 Square 付款页面。为避免重复扣款，表单保持锁定；请重试或联系主办方。`
+                : 'Checkout is unavailable. If you have an earlier checkout, check its registration or contact the organizer before starting again. / 无法付款。如果您有之前的订单，请先检查登记或联系主办方。';
         } finally {
             inFlight = false;
-            lock(Boolean(pending));
+            lock(Boolean(pending) || holdForm);
             update();
         }
     }
