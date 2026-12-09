@@ -268,6 +268,12 @@ test('coupon preview does not reserve tickets and insufficient allowance rejects
         assert.equal(calls, 0);
     }, store);
     await withServer(async () => { calls++; }, async base => {
+        const preview = await fetch(`${base}/api/coupon-check`, {
+            method: 'POST', headers: { Origin: 'https://ocoa.example', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ couponCode: 'wrong' })
+        });
+        assert.equal(preview.status, 400);
+        assert.equal((await preview.json()).code, 'INVALID_COUPON');
         const response = await post(base, { ...selection, couponCode: 'GalaFreeAdmission',
             registrantName: 'Test Registration', registrantEmail: 'test@example.com' });
         assert.equal(response.status, 503);
@@ -404,10 +410,22 @@ test('new checkout displays the fee, requires matching email, and applies Early 
     assert.equal(page.button.disabled, false);
     page.coupon.value = 'Early Bird';
     await page.apply.click();
+    assert.match(page.alerts.pop(), /The coupon successfully applied/);
     assert.equal(page.total.textContent, '$112.71');
     assert.equal(page.fee.textContent, '$5.37');
     page.coupon.value = 'different';
     page.coupon.change();
+    assert.equal(page.total.textContent, '$138.96');
+});
+
+test('invalid codes produce a popup even when complimentary coupons are disabled', async () => {
+    const settings = { ...pricing, adultCents: 3000, childCents: 2000, ticketPricingVersion: 2,
+        feePercent: 5, earlyBirdCode: 'Early Bird', earlyBirdDeadline: Date.parse('2027-01-01T05:00:00Z'),
+        earlyBirdAdultCents: 2500, earlyBirdChildCents: 1500, couponEnabled: false };
+    const page = await setupPage([{ ok: false, body: { code: 'INVALID_COUPON' } }], new Map(), settings);
+    page.coupon.value = 'wrong';
+    await page.apply.click();
+    assert.match(page.alerts[0], /Invalid coupon/);
     assert.equal(page.total.textContent, '$138.96');
 });
 
@@ -493,6 +511,7 @@ test('coupon UI keeps donation payable, requires contact and confirms a free ord
     ], new Map(), { ...pricing, couponEnabled: true });
     page.coupon.value = 'GalaFreeAdmission';
     await page.apply.click();
+    assert.match(page.alerts[0], /The coupon successfully applied/);
     assert.equal(page.couponStatus.textContent, '');
     assert.equal(page.total.textContent, '$12.34');
     assert.equal(page.button.disabled, true);
@@ -523,8 +542,9 @@ test('coupon UI keeps donation payable, requires contact and confirms a free ord
 test('editing the applied coupon restores ticket prices and invalid coupons never apply a discount', async () => {
     const page = await setupPage([
         { ok: true, body: { valid: true, remainingTickets: 5 } },
-        { ok: false, body: { error: 'This coupon code is not valid.' } },
-        { ok: true, body: { valid: true, remainingTickets: 101 } }
+        { ok: false, body: { error: 'This coupon code is not valid.', code: 'INVALID_COUPON' } },
+        { ok: true, body: { valid: true, remainingTickets: 101 } },
+        { ok: false, body: { error: 'Unable to check coupon availability. Please retry.' } }
     ], new Map(), { ...pricing, couponEnabled: true });
     page.coupon.value = 'GalaFreeAdmission';
     await page.apply.click();
@@ -534,12 +554,17 @@ test('editing the applied coupon restores ticket prices and invalid coupons neve
     assert.equal(page.total.textContent, '$112.34');
     await page.apply.click();
     assert.equal(page.total.textContent, '$112.34');
-    assert.match(page.couponStatus.textContent, /This coupon code is not valid/);
+    assert.match(page.alerts[1], /Invalid coupon/);
+    assert.match(page.couponStatus.textContent, /Invalid coupon/);
     page.coupon.value = 'GalaFreeAdmission';
     page.coupon.change();
     await page.apply.click();
     assert.equal(page.total.textContent, '$112.34');
     assert.match(page.couponStatus.textContent, /Invalid coupon response/);
+    assert.match(page.alerts[2], /Invalid coupon response/);
+    await page.apply.click();
+    assert.match(page.alerts[3], /Unable to check coupon availability/);
+    assert.equal(page.total.textContent, '$112.34');
 });
 
 test('registration rejects wrong totals/URLs and allows a fresh selection after a definitive rejection', async () => {

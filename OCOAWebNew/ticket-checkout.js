@@ -180,17 +180,20 @@ window.initializeTicketCheckout = function (options) {
             update();
         });
         applyCoupon.addEventListener('click', async () => {
-            if (inFlight || pending || !config ||
-                (coupon.value.trim() !== 'Early Bird' && config.couponEnabled !== true)) return;
+            if (inFlight || pending || !config) return;
             inFlight = true;
             lock(true);
             update();
+            let message;
             try {
                 const response = await fetch(options.couponEndpoint, {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ couponCode: coupon.value.trim() }), signal: AbortSignal.timeout(15000)
                 });
                 const result = await response.json();
+                if (!response.ok && result.code === 'INVALID_COUPON') {
+                    throw new Error('Invalid coupon. / 优惠码无效。');
+                }
                 if (!response.ok || result.valid !== true || (coupon.value.trim() === 'Early Bird'
                     ? result.kind !== 'earlyBird'
                     : !Number.isInteger(result.remainingTickets) || result.remainingTickets < 0 || result.remainingTickets > 100)) {
@@ -199,15 +202,18 @@ window.initializeTicketCheckout = function (options) {
                 if (coupon.value.trim() !== 'Early Bird' && result.remainingTickets === 0) throw new Error('No complimentary tickets remain.');
                 appliedCode = coupon.value.trim();
                 couponStatus.textContent = '';
+                message = 'The coupon successfully applied. / 优惠码已成功使用。';
             } catch (exception) {
                 appliedCode = '';
                 console.error('Unable to apply coupon:', exception.name);
                 couponStatus.textContent = `${exception.message} / 无法使用优惠码，请检查后重试。`;
+                message = couponStatus.textContent;
             } finally {
                 inFlight = false;
                 lock(false);
                 update();
             }
+            window.alert(message);
         });
     }
     if (reset && !options.cancelEndpoint) reset.addEventListener('click', () => {

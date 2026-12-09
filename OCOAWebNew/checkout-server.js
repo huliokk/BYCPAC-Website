@@ -235,10 +235,10 @@ function createServer(config, squareFetch = fetch, couponStore, ticketService) {
                     if (Date.now() >= earlyBirdDeadline) return json(400, { error: 'The Early Bird coupon has expired.', rejected: true });
                     return json(200, { valid: true, kind: 'earlyBird' });
                 }
-                if (!couponStore) return json(503, { error: 'Coupons are not available. Contact the organizer.', rejected: true });
                 if (!input || input.couponCode !== couponCode) {
-                    return json(400, { error: 'This coupon code is not valid.', rejected: true });
+                    return json(400, { error: 'This coupon code is not valid.', code: 'INVALID_COUPON', rejected: true });
                 }
+                if (!couponStore) return json(503, { error: 'Coupons are not available. Contact the organizer.', rejected: true });
                 try {
                     const remainingTickets = await couponStore.remaining(`${config.environment}:${config.locationId}:2027-gala`);
                     return json(200, { valid: true, remainingTickets });
