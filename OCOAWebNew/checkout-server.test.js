@@ -411,11 +411,13 @@ test('new checkout displays the fee, requires matching email, and applies Early 
     page.coupon.value = 'Early Bird';
     await page.apply.click();
     assert.match(page.alerts.pop(), /The coupon successfully applied/);
+    assert.match(page.couponStatus.textContent, /Coupon successfully applied! Complete the steps below to finish your purchase\./);
     assert.equal(page.total.textContent, '$112.71');
     assert.equal(page.fee.textContent, '$5.37');
     page.coupon.value = 'different';
     page.coupon.change();
     assert.equal(page.total.textContent, '$138.96');
+    assert.equal(page.couponStatus.textContent, '');
 });
 
 test('invalid codes produce a popup even when complimentary coupons are disabled', async () => {
@@ -439,10 +441,15 @@ test('individual coupons discount all tickets but not donation or its fee', asyn
     assert.match(page.alerts[0], /successfully applied/);
     assert.equal(page.total.textContent, '$12.96');
     assert.equal(page.fee.textContent, '$0.62');
+    assert.match(page.couponStatus.textContent, /Coupon successfully applied! Complete the steps below to finish your purchase\./);
     page.donation.value = '0';
     page.donation.change();
     assert.equal(page.total.textContent, '$0.00');
     assert.match(page.button.innerHTML, /Confirm free registration/);
+    assert.match(page.couponStatus.textContent, /Coupon successfully applied! Complete the steps below to finish your purchase\./);
+    page.donation.value = '1';
+    page.donation.change();
+    assert.match(page.couponStatus.textContent, /Coupon successfully applied! Complete the steps below to finish your purchase\./);
 });
 
 test('a legacy pending checkout without a cancellation token stays locked', async () => {
@@ -542,7 +549,7 @@ test('coupon UI keeps donation payable, requires contact and confirms a free ord
     page.coupon.value = 'GalaFreeAdmission';
     await page.apply.click();
     assert.match(page.alerts[0], /The coupon successfully applied/);
-    assert.equal(page.couponStatus.textContent, '');
+    assert.match(page.couponStatus.textContent, /Coupon successfully applied! Complete the steps below to finish your purchase\./);
     assert.equal(page.total.textContent, '$12.34');
     assert.equal(page.button.disabled, true);
     page.name.value = 'Test Registration';
@@ -556,6 +563,7 @@ test('coupon UI keeps donation payable, requires contact and confirms a free ord
     await page.form.submit({ preventDefault() {} });
     assert.equal(page.requests[1].couponCode, 'GalaFreeAdmission');
     assert.equal(page.confirmation.hidden, false);
+    assert.equal(page.couponStatus.textContent, '');
     assert.match(page.confirmation.textContent, /free-order/);
     assert.equal(page.redirect(), undefined);
     assert.equal(page.button.disabled, true);
@@ -574,7 +582,8 @@ test('editing the applied coupon restores ticket prices and invalid coupons neve
         { ok: true, body: { valid: true, remainingTickets: 5 } },
         { ok: false, body: { error: 'This coupon code is not valid.', code: 'INVALID_COUPON' } },
         { ok: true, body: { valid: true, remainingTickets: 101 } },
-        { ok: false, body: { error: 'Unable to check coupon availability. Please retry.' } }
+        { ok: false, body: { error: 'Unable to check coupon availability. Please retry.' } },
+        { ok: true, body: { valid: true, remainingTickets: 5 } }
     ], new Map(), { ...pricing, couponEnabled: true });
     page.coupon.value = 'GalaFreeAdmission';
     await page.apply.click();
@@ -586,8 +595,10 @@ test('editing the applied coupon restores ticket prices and invalid coupons neve
     assert.equal(page.total.textContent, '$112.34');
     assert.match(page.alerts[1], /Invalid coupon/);
     assert.match(page.couponStatus.textContent, /Invalid coupon/);
+    assert.equal(page.couponStatus.className, 'ticket-validation');
     page.coupon.value = 'GalaFreeAdmission';
     page.coupon.change();
+    assert.equal(page.couponStatus.className, '');
     await page.apply.click();
     assert.equal(page.total.textContent, '$112.34');
     assert.match(page.couponStatus.textContent, /Invalid coupon response/);
@@ -595,6 +606,9 @@ test('editing the applied coupon restores ticket prices and invalid coupons neve
     await page.apply.click();
     assert.match(page.alerts[3], /Unable to check coupon availability/);
     assert.equal(page.total.textContent, '$112.34');
+    await page.apply.click();
+    assert.equal(page.couponStatus.className, '');
+    assert.match(page.couponStatus.textContent, /Coupon successfully applied!/);
 });
 
 test('registration rejects wrong totals/URLs and allows a fresh selection after a definitive rejection', async () => {

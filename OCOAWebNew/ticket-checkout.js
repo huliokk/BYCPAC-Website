@@ -118,9 +118,13 @@ window.initializeTicketCheckout = function (options) {
             if (confirmRegistrantEmail) confirmRegistrantEmail.required = contactRequired;
             if (recordHelp) recordHelp.hidden = !config || !config.ticketsEnabled;
             applyCoupon.disabled = inFlight || Boolean(pending) || !coupon.value.trim();
-            button.innerHTML = isFreeCoupon(appliedCode) && current && current.donationCents === 0
+            const freeRegistration = isFreeCoupon(appliedCode) && current && current.donationCents === 0;
+            button.innerHTML = freeRegistration
                 ? '<span class="lang-en">Confirm free registration</span><span class="lang-zh">确认免费登记</span>'
                 : '<span class="lang-en">Continue to Square</span><span class="lang-zh">前往 Square 付款</span>';
+            if (appliedCode) {
+                couponStatus.textContent = completed ? '' : 'Coupon successfully applied! Complete the steps below to finish your purchase. / 优惠码已成功使用！请完成以下步骤以完成购买。';
+            }
         }
         if (reset) {
             reset.hidden = !pending;
@@ -178,6 +182,7 @@ window.initializeTicketCheckout = function (options) {
         coupon.addEventListener('input', () => {
             appliedCode = '';
             couponStatus.textContent = '';
+            couponStatus.className = '';
             update();
         });
         applyCoupon.addEventListener('click', async () => {
@@ -205,10 +210,12 @@ window.initializeTicketCheckout = function (options) {
                 if (code === 'GalaFreeAdmission' && result.remainingTickets === 0) throw new Error('No complimentary tickets remain.');
                 appliedCode = coupon.value.trim();
                 couponStatus.textContent = '';
+                couponStatus.className = '';
                 message = 'The coupon successfully applied. / 优惠码已成功使用。';
             } catch (exception) {
                 appliedCode = '';
                 console.error('Unable to apply coupon:', exception.name);
+                couponStatus.className = 'ticket-validation';
                 couponStatus.textContent = `${exception.message} / 无法使用优惠码，请检查后重试。`;
                 message = couponStatus.textContent;
             } finally {
@@ -392,7 +399,10 @@ window.initializeTicketCheckout = function (options) {
         cancellationError = '';
         blockCheckout = false;
         form.reset();
-        if (couponStatus) couponStatus.textContent = '';
+        if (couponStatus) {
+            couponStatus.textContent = '';
+            couponStatus.className = '';
+        }
         if (confirmation) confirmation.hidden = true;
         if (booking) booking.hidden = true;
         lock(true);
