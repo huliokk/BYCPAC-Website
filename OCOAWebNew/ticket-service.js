@@ -3,9 +3,9 @@
 const { createHmac, createHash, timingSafeEqual } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const QRCode = require('qrcode');
-const { livePricing, legacyPricing, earlyBirdCode, earlyBirdDeadline, pricingForCoupon,
+const { livePricing, legacyPricing, earlyBirdCode, earlyBirdDeadline, isIndividualCoupon, pricingForCoupon,
     validSelection, amountCents, createPaymentLink, createCancellationToken, verifyOrder } = require('./ticket-order');
-const { couponCode, validContact, normalizeRegistration, registerWithCoupon } = require('./coupon-registration');
+const { couponCode, validContact, normalizeRegistration, registerWithCoupon, createFreeOrder } = require('./coupon-registration');
 const { couponError } = require('./coupon-store');
 const { createStoredGmailSender } = require('./gmail-oauth');
 
@@ -51,7 +51,8 @@ class TicketService {
         if (!validSelection(input, livePricing) || !validContact(input)) {
             throw couponError('Enter your name, a valid email, 1–10 tickets, and a donation from $0 to $500.');
         }
-        if (input.couponCode && ![couponCode, earlyBirdCode].includes(input.couponCode)) throw couponError('This coupon code is not valid.');
+        if (input.couponCode && ![couponCode, earlyBirdCode].includes(input.couponCode) &&
+            !isIndividualCoupon(input.couponCode)) throw couponError('This coupon code is not valid.');
         const normalized = normalizeRegistration(input);
         const existing = await this.store.byCheckoutKey(normalized.idempotencyKey);
         if (!existing) {
@@ -80,9 +81,19 @@ class TicketService {
                 metadata: { ticket_registration_id: registration.id,
                     registrant_name: normalized.registrantName, registrant_email: normalized.registrantEmail },
                 note: `Registrant: ${normalized.registrantName}; email: ${normalized.registrantEmail}` };
-            const result = normalized.couponCode === couponCode
-                ? await registerWithCoupon(this.config, normalized, this.couponStore, this.squareFetch, details, pricing)
-                : await createPaymentLink(this.config, normalized, pricing, this.squareFetch, details);
+            let result;
+            try {
+                if (normalized.couponCode === couponCode) {
+                    result = await registerWithCoupon(this.config, normalized, this.couponStore, this.squareFetch, details, pricing);
+                } else if (isIndividualCoupon(normalized.couponCode) && normalized.donationCents === 0) {
+                    result = await createFreeOrder(this.config, normalized, details, this.squareFetch);
+                } else {
+                    result = await createPaymentLink(this.config, normalized, pricing, this.squareFetch, details);
+                }
+            } catch (error) {
+                if (isIndividualCoupon(normalized.couponCode)) error.rejected = false;
+                throw error;
+            }
             await this.store.attachOrder(registration.id, result);
             if (result.registered === true) await this.store.confirm(registration.id, 'free');
             registration = await this.store.byId(registration.id);

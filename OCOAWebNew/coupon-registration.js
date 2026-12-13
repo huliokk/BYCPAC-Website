@@ -84,4 +84,4 @@ async function registerWithCoupon(config, input, store, squareFetch = fetch, che
     }
 }
 
-module.exports = { couponCode, validContact, registerWithCoupon, normalizeRegistration, registrationFingerprint };
+module.exports = { couponCode, validContact, registerWithCoupon, createFreeOrder, normalizeRegistration, registrationFingerprint };

@@ -429,6 +429,22 @@ test('invalid codes produce a popup even when complimentary coupons are disabled
     assert.equal(page.total.textContent, '$138.96');
 });
 
+test('individual coupons discount all tickets but not donation or its fee', async () => {
+    const settings = { ...pricing, adultCents: 3000, childCents: 2000, ticketPricingVersion: 2,
+        feePercent: 5, earlyBirdCode: 'Early Bird', earlyBirdDeadline: Date.parse('2027-01-01T05:00:00Z'),
+        earlyBirdAdultCents: 2500, earlyBirdChildCents: 1500, couponEnabled: true, ticketsEnabled: true };
+    const page = await setupPage([{ ok: true, body: { valid: true, kind: 'individual' } }], new Map(), settings);
+    page.coupon.value = 'OCOA-ABCDEF0123456789ABCDEF01';
+    await page.apply.click();
+    assert.match(page.alerts[0], /successfully applied/);
+    assert.equal(page.total.textContent, '$12.96');
+    assert.equal(page.fee.textContent, '$0.62');
+    page.donation.value = '0';
+    page.donation.change();
+    assert.equal(page.total.textContent, '$0.00');
+    assert.match(page.button.innerHTML, /Confirm free registration/);
+});
+
 test('a legacy pending checkout without a cancellation token stays locked', async () => {
     const settings = { ...pricing, adultCents: 3000, childCents: 2000, ticketPricingVersion: 2,
         feePercent: 5, earlyBirdCode: 'Early Bird', earlyBirdDeadline: Date.parse('2027-01-01T05:00:00Z'),
@@ -491,6 +507,20 @@ test('buyers can edit their selection only after the previous Square link is can
     assert.equal(page.requests[0].children, 1);
     assert.notEqual(page.requests[0].idempotencyKey, previous.idempotencyKey);
     assert.equal(page.redirect(), 'https://square.link/u/new');
+});
+
+test('canceled individual coupon checkout informs the buyer that the code remains reserved', async () => {
+    const settings = { ...pricing, adultCents: 3000, childCents: 2000, ticketPricingVersion: 2,
+        feePercent: 5, earlyBirdCode: 'Early Bird', earlyBirdDeadline: Date.parse('2027-01-01T05:00:00Z'),
+        earlyBirdAdultCents: 2500, earlyBirdChildCents: 1500, couponEnabled: true, ticketsEnabled: true };
+    const previous = { ...selection, couponCode: 'OCOA-ABCDEF0123456789ABCDEF01',
+        registrantName: 'Test', registrantEmail: 'test@example.com' };
+    const storage = new Map([['checkout-test', JSON.stringify({ request: previous, config: settings, cancelToken: 'signed-token' })]]);
+    const page = await setupPage([{ ok: true, body: { cancelled: true, individualCouponHeld: true } }], storage, settings);
+    assert.equal(page.coupon.value, '');
+    assert.equal(page.total.textContent, '$138.96');
+    assert.match(page.status.textContent, /remains reserved for organizer review/);
+    assert.equal(page.adults.disabled, false);
 });
 
 test('a failed Square cancellation keeps the fields locked and does not create another checkout', async () => {

@@ -8,9 +8,11 @@ const earlyBirdPricing = Object.freeze({ ...livePricing, adultCents: 2500, child
 const sandboxPricing = Object.freeze({ ...legacyPricing, adultCents: 2500, childCents: 1500 });
 const earlyBirdCode = 'Early Bird';
 const earlyBirdDeadline = Date.parse('2027-01-01T05:00:00Z');
+const individualCouponDeadline = Date.parse('2027-01-16T05:00:00Z');
+const isIndividualCoupon = code => typeof code === 'string' && /^OCOA-[A-F0-9]{24}$/.test(code);
 
 function pricingForCoupon(code, pricing = livePricing) {
-    if (code === 'GalaFreeAdmission') return { ...pricing, adultCents: 0, childCents: 0 };
+    if (code === 'GalaFreeAdmission' || isIndividualCoupon(code)) return { ...pricing, adultCents: 0, childCents: 0 };
     if (code === earlyBirdCode) return earlyBirdPricing;
     return pricing;
 }
@@ -75,7 +77,7 @@ function decodeCancellationToken(config, token) {
         typeof payload.orderId !== 'string' || !/^[A-Za-z0-9_-]{1,192}$/.test(payload.orderId) ||
         typeof payload.checkoutKey !== 'string' ||
         !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(payload.checkoutKey) ||
-        !['', 'Early Bird', 'GalaFreeAdmission'].includes(payload.couponCode)) {
+        (!['', 'Early Bird', 'GalaFreeAdmission'].includes(payload.couponCode) && !isIndividualCoupon(payload.couponCode))) {
         throw Object.assign(checkoutError('Invalid cancellation request.', true), { status: 400 });
     }
     return payload;
@@ -192,5 +194,5 @@ async function createPaymentLink(config, input, pricing, squareFetch = fetch, de
 }
 
 module.exports = { livePricing, legacyPricing, sandboxPricing, earlyBirdPricing, earlyBirdCode, earlyBirdDeadline,
-    pricingForCoupon, validSelection, amountCents, createPaymentLink, createCancellationToken,
+    individualCouponDeadline, isIndividualCoupon, pricingForCoupon, validSelection, amountCents, createPaymentLink, createCancellationToken,
     cancelPaymentLink, buildOrder, verifyOrder };

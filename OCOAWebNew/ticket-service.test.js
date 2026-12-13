@@ -175,6 +175,40 @@ test('a verified zero-total coupon order confirms free tickets and retry reuses 
     assert.equal(calls, 2);
 });
 
+test('individual codes create free orders or charge only the donation and fee', async () => {
+    for (const donation of [0, 1234]) {
+        const { store, confirmations } = fixture();
+        store.byCheckoutKey = async () => null;
+        const begin = store.begin;
+        store.begin = async (value, expected) => {
+            const row = await begin(value, expected);
+            row.pricing_version = value.pricingVersion;
+            return row;
+        };
+        let calls = 0;
+        const service = new TicketService(config, store, null, async (url, options) => {
+            calls++;
+            const body = JSON.parse(options.body);
+            if (url.endsWith('/pay')) {
+                assert.deepEqual(body.payment_ids, []);
+                return json({ order: { ...order(), total_money: { amount: 0, currency: 'USD' } } });
+            }
+            assert.deepEqual(body.order.line_items.map(item => item.base_price_money.amount),
+                donation ? [0, 0, 1234, 62] : [0, 0]);
+            assert.ok(!JSON.stringify(body).includes('OCOA-ABCDEF0123456789ABCDEF01'));
+            if (!donation) return json({ order: { ...order(), total_money: { amount: 0, currency: 'USD' } } });
+            return json({ payment_link: { id: 'link-1', order_id: 'order-1', url: 'https://sandbox.square.link/u/test' },
+                related_resources: { orders: [{ ...order(), total_money: { amount: 1296, currency: 'USD' } }] } });
+        });
+        const result = await service.checkout({ ...input, donationCents: donation, pricingVersion: 2,
+            confirmRegistrantEmail: input.registrantEmail, couponCode: 'OCOA-ABCDEF0123456789ABCDEF01' });
+        assert.equal(result.amountCents, donation ? 1296 : 0);
+        assert.equal(result.ticketStatus, donation ? 'pending' : 'free');
+        assert.equal(confirmations.length, donation ? 0 : 1);
+        assert.equal(calls, donation ? 1 : 2);
+    }
+});
+
 test('payment events re-fetch Square data and issue only for an exact completed payment and matching order', async () => {
     for (const mutate of [
         p => { p.status = 'PENDING'; }, p => { p.status = 'FAILED'; },
@@ -761,6 +795,43 @@ test('ticket APIs validate signatures, staff auth and origin without admitting v
         assert.equal((await post('/api/square-webhook', {}, { 'x-square-hmacsha256-signature': signature })).status, 403);
         assert.equal(notifications, 1);
         for (const name of ['ticket-store.js', 'ticket-service.js']) assert.equal((await fetch(base + '/' + name)).status, 404);
+    } finally {
+        await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    }
+});
+
+test('individual coupon management requires staff authentication and same-origin writes', async () => {
+    const code = 'OCOA-ABCDEF0123456789ABCDEF01';
+    let generated = 0;
+    let disabled = 0;
+    const service = { store: {
+        individualCoupons: async () => [{ code, status: 'available' }],
+        individualCouponAvailable: async value => value === code,
+        generateIndividualCoupons: async count => { generated++; assert.equal(count, 300); return [code]; },
+        disableIndividualCoupon: async value => { disabled++; assert.equal(value, code); }
+    }, deliverPendingEmails: async () => {} };
+    const server = createServer(config, undefined, {}, service);
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const post = (path, body, headers = {}) => fetch(base + path, { method: 'POST',
+        headers: { Origin: config.publicOrigin, 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
+    try {
+        const preview = await post('/api/coupon-check', { couponCode: code });
+        assert.deepEqual(await preview.json(), { valid: true, kind: 'individual' });
+        assert.equal((await fetch(base + '/api/staff/coupons')).status, 401);
+        assert.equal((await post('/api/staff/coupons', { action: 'generate', count: 300 })).status, 401);
+        const login = await post('/api/staff/login', { password: config.staffPassword });
+        const cookie = login.headers.get('set-cookie').split(';')[0];
+        assert.equal((await post('/api/staff/coupons', { action: 'generate', count: 300 },
+            { Cookie: cookie, Origin: 'https://other.example' })).status, 403);
+        const list = await fetch(base + '/api/staff/coupons', { headers: { Cookie: cookie } });
+        assert.equal(list.headers.get('cache-control'), 'no-store');
+        assert.deepEqual(await list.json(), { coupons: [{ code, status: 'available' }] });
+        assert.deepEqual(await (await post('/api/staff/coupons', { action: 'generate', count: 300 },
+            { Cookie: cookie })).json(), { codes: [code] });
+        assert.equal((await post('/api/staff/coupons', { action: 'disable', code }, { Cookie: cookie })).status, 200);
+        assert.equal(generated, 1);
+        assert.equal(disabled, 1);
     } finally {
         await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     }

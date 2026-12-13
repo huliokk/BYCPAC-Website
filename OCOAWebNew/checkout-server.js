@@ -3,7 +3,7 @@
 const http = require('node:http');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { livePricing, earlyBirdPricing, earlyBirdCode, earlyBirdDeadline, pricingForCoupon, validSelection, createPaymentLink,
+const { livePricing, earlyBirdPricing, earlyBirdCode, earlyBirdDeadline, isIndividualCoupon, pricingForCoupon, validSelection, createPaymentLink,
     cancelPaymentLink } = require('./ticket-order');
 const { CouponStore } = require('./coupon-store');
 const { couponCode, registerWithCoupon } = require('./coupon-registration');
@@ -11,7 +11,7 @@ const { TicketStore } = require('./ticket-store');
 const { TicketService, validSignature, staffCookie, isStaff } = require('./ticket-service');
 
 const files = new Set(['index.html', 'script.js', 'style.css', 'apparel.html', 'apparel.js', 'ticket-checkout.js',
-    'tickets.html', 'tickets.js', 'tickets.css']);
+    'tickets.html', 'tickets.js', 'tickets.css', 'coupon-admin.html', 'coupon-admin.js']);
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
     '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png' };
 
@@ -130,6 +130,7 @@ function createServer(config, squareFetch = fetch, couponStore, ticketService) {
         const checkIn = /^\/api\/tickets\/([0-9a-f]{48})\/check-in$/.exec(url.pathname);
         const emailCorrection = /^\/api\/registrations\/([0-9a-f]{48})\/email-correction$/.exec(url.pathname);
         const squareStatus = /^\/api\/registrations\/([0-9a-f]{48})\/square-status$/.exec(url.pathname);
+        const couponAdmin = url.pathname === '/api/staff/coupons';
         if (ticketPage || ticketApi || bookingApi) res.setHeader('Referrer-Policy', 'no-referrer');
         if (req.method === 'GET' && url.pathname === '/health') return json(200, { status: 'ok' });
         if (req.method === 'GET' && url.pathname === '/api/checkout-config') {
@@ -138,6 +139,16 @@ function createServer(config, squareFetch = fetch, couponStore, ticketService) {
                 environment: config.environment,
                 ...(couponStore ? { couponEnabled: true } : {}),
                 ...(ticketService ? { ticketsEnabled: true, ticketEmailProvider: config.emailProvider } : {}) });
+        }
+        if (req.method === 'GET' && couponAdmin) {
+            if (!ticketService) return json(503, { error: 'QR tickets are not enabled.' });
+            if (!isStaff(config, req.headers.cookie)) return json(401, { error: 'Staff sign-in is required.' });
+            try {
+                return json(200, { coupons: await ticketService.store.individualCoupons() });
+            } catch (error) {
+                console.error('Unable to list coupons:', error.code || error.name);
+                return json(503, { error: 'Unable to load coupons. Please retry.' });
+            }
         }
         if (req.method === 'GET' && (ticketApi || bookingApi || url.pathname === '/api/staff/session')) {
             if (!ticketService) return json(503, { error: 'QR tickets are not enabled.' });
@@ -178,7 +189,7 @@ function createServer(config, squareFetch = fetch, couponStore, ticketService) {
         }
         const checkoutPost = ['/api/payment-link', '/api/payment-link/cancel', '/api/coupon-check'].includes(url.pathname);
         const staffPost = ['/api/staff/login', '/api/staff/logout'].includes(url.pathname);
-        if (req.method === 'POST' && (checkoutPost || staffPost || checkIn || emailCorrection || squareStatus)) {
+        if (req.method === 'POST' && (checkoutPost || staffPost || checkIn || emailCorrection || squareStatus || couponAdmin)) {
             if (req.headers.origin !== config.publicOrigin ||
                 !/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers['content-type'] || '')) {
                 return json(403, { error: 'Invalid request origin or content type.', rejected: true });
@@ -201,7 +212,7 @@ function createServer(config, squareFetch = fetch, couponStore, ticketService) {
                 if (!(error instanceof SyntaxError)) console.error('Unable to read checkout request:', error.code || error.name);
                 return json(error.status || 400, { error: 'Invalid checkout request.', rejected: true });
             }
-            if (staffPost || checkIn || emailCorrection || squareStatus) {
+            if (staffPost || checkIn || emailCorrection || squareStatus || couponAdmin) {
                 if (!ticketService) return json(503, { error: 'QR tickets are not enabled.' });
                 if (url.pathname === '/api/staff/login') {
                     if (Date.now() - staffWindow >= 60000) { staffWindow = Date.now(); staffAttempts = 0; }
@@ -217,6 +228,14 @@ function createServer(config, squareFetch = fetch, couponStore, ticketService) {
                 }
                 if (!isStaff(config, req.headers.cookie)) return json(401, { error: 'Staff sign-in is required for this action.' });
                 try {
+                    if (couponAdmin) {
+                        if (input && input.action === 'generate') return json(200, { codes: await ticketService.store.generateIndividualCoupons(input.count) });
+                        if (input && input.action === 'disable') {
+                            await ticketService.store.disableIndividualCoupon(input.code);
+                            return json(200, { disabled: true });
+                        }
+                        return json(400, { error: 'Invalid coupon management action.' });
+                    }
                     if (squareStatus) return json(200, await ticketService.squareStatus(squareStatus[1]));
                     if (emailCorrection) {
                         const result = await ticketService.correctRejectedEmail(emailCorrection[1], input);
@@ -234,6 +253,18 @@ function createServer(config, squareFetch = fetch, couponStore, ticketService) {
                 if (input && input.couponCode === earlyBirdCode) {
                     if (Date.now() >= earlyBirdDeadline) return json(400, { error: 'The Early Bird coupon has expired.', rejected: true });
                     return json(200, { valid: true, kind: 'earlyBird' });
+                }
+                if (input && isIndividualCoupon(input.couponCode)) {
+                    if (!ticketService) return json(503, { error: 'Individual coupons are not available.', rejected: false });
+                    try {
+                        if (await ticketService.store.individualCouponAvailable(input.couponCode)) {
+                            return json(200, { valid: true, kind: 'individual' });
+                        }
+                        return json(400, { error: 'This coupon is invalid, expired, or already in use.', code: 'INVALID_COUPON', rejected: true });
+                    } catch (error) {
+                        console.error('Unable to check individual coupon:', error.code || error.name);
+                        return json(503, { error: 'Unable to check coupon availability. Please retry.', rejected: false });
+                    }
                 }
                 if (!input || input.couponCode !== couponCode) {
                     return json(400, { error: 'This coupon code is not valid.', code: 'INVALID_COUPON', rejected: true });
@@ -259,7 +290,13 @@ function createServer(config, squareFetch = fetch, couponStore, ticketService) {
                         await couponStore.release(`${config.environment}:${config.locationId}:2027-gala`,
                             canceled.checkoutKey, canceled.orderId, canceled.linkId);
                     }
-                    return json(200, { cancelled: true });
+                    if (isIndividualCoupon(canceled.couponCode)) {
+                        if (!ticketService) throw Object.assign(new Error('Ticket service is unavailable.'), { status: 503 });
+                        await ticketService.store.holdCanceledIndividualCoupon(canceled.couponCode,
+                            canceled.checkoutKey, canceled.orderId, canceled.linkId);
+                    }
+                    return json(200, { cancelled: true,
+                        ...(isIndividualCoupon(canceled.couponCode) ? { individualCouponHeld: true } : {}) });
                 } catch (error) {
                     console.error('Unable to cancel Square checkout:', error.code || error.name);
                     return json(error.status || 502, { error: error.status ? error.message :

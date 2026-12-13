@@ -3,6 +3,7 @@
 const { randomUUID, randomBytes } = require('node:crypto');
 const { couponError } = require('./coupon-store');
 const { registrationFingerprint } = require('./coupon-registration');
+const { isIndividualCoupon, individualCouponDeadline } = require('./ticket-order');
 
 const token = () => randomBytes(24).toString('hex');
 
@@ -54,6 +55,16 @@ class TicketStore {
                 checked_in_at TIMESTAMPTZ,
                 UNIQUE (registration_id, ordinal)
             );
+            CREATE TABLE IF NOT EXISTS gala_individual_coupons (
+                campaign TEXT NOT NULL,
+                code TEXT NOT NULL,
+                reserved_registration UUID REFERENCES gala_ticket_registrations(id),
+                redeemed_at TIMESTAMPTZ,
+                disabled_at TIMESTAMPTZ,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                PRIMARY KEY (campaign, code),
+                UNIQUE (reserved_registration)
+            );
             ALTER TABLE gala_ticket_registrations
                 ADD COLUMN IF NOT EXISTS email_history JSONB NOT NULL DEFAULT '[]'::jsonb;
             ALTER TABLE gala_ticket_registrations
@@ -99,10 +110,10 @@ class TicketStore {
                     throw couponError('This older registration predates QR tickets. Contact the organizer rather than registering twice.', 409);
                 }
             }
-            await client.query(`INSERT INTO gala_ticket_registrations
+            const inserted = await client.query(`INSERT INTO gala_ticket_registrations
                 (id,campaign,checkout_key,fingerprint,booking_token,adults,children,donation_cents,expected_cents,
                  coupon_code,registrant_name,registrant_email,email_key,pricing_version)
-                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT (campaign,checkout_key) DO NOTHING`,
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT (campaign,checkout_key) DO NOTHING RETURNING id`,
             [randomUUID(), this.campaign, input.idempotencyKey, fingerprint, token(), input.adults, input.children,
                 input.donationCents, expected, input.couponCode || '', input.registrantName, input.registrantEmail, randomUUID(),
                 input.pricingVersion || 1]);
@@ -110,7 +121,73 @@ class TicketStore {
                 'SELECT * FROM gala_ticket_registrations WHERE campaign = $1 AND checkout_key = $2 FOR UPDATE',
                 [this.campaign, input.idempotencyKey]);
             if (result.rows[0].fingerprint !== fingerprint) throw couponError('This checkout key belongs to a different registration.', 409);
+            if (inserted.rowCount && isIndividualCoupon(input.couponCode)) {
+                const reserved = await client.query(`UPDATE gala_individual_coupons SET reserved_registration = $3
+                    WHERE campaign = $1 AND code = $2 AND reserved_registration IS NULL AND redeemed_at IS NULL
+                    AND disabled_at IS NULL AND now() < $4 RETURNING code`,
+                [this.campaign, input.couponCode, result.rows[0].id, new Date(individualCouponDeadline)]);
+                if (!reserved.rowCount) throw couponError('This coupon is invalid, expired, or already in use.', 409);
+            }
             return result.rows[0];
+        });
+    }
+
+    async individualCouponAvailable(code) {
+        if (!isIndividualCoupon(code)) return false;
+        const result = await this.pool.query(`SELECT 1 FROM gala_individual_coupons
+            WHERE campaign = $1 AND code = $2 AND reserved_registration IS NULL
+            AND redeemed_at IS NULL AND disabled_at IS NULL AND now() < $3`,
+        [this.campaign, code, new Date(individualCouponDeadline)]);
+        return result.rowCount === 1;
+    }
+
+    async generateIndividualCoupons(count) {
+        if (!Number.isInteger(count) || count < 1 || count > 300) throw couponError('Choose between 1 and 300 codes.');
+        return this.transaction(async client => {
+            const codes = Array.from({ length: count }, () => `OCOA-${randomBytes(12).toString('hex').toUpperCase()}`);
+            await client.query(`INSERT INTO gala_individual_coupons (campaign,code)
+                SELECT $1, unnest($2::text[])`, [this.campaign, codes]);
+            return codes;
+        });
+    }
+
+    async individualCoupons() {
+        const result = await this.pool.query(`SELECT c.code,
+            CASE WHEN c.redeemed_at IS NOT NULL THEN 'used'
+                 WHEN c.reserved_registration IS NOT NULL THEN 'reserved'
+                 WHEN c.disabled_at IS NOT NULL THEN 'disabled'
+                 WHEN now() >= $2 THEN 'expired' ELSE 'available' END AS status,
+            r.order_id
+            FROM gala_individual_coupons c
+            LEFT JOIN gala_ticket_registrations r ON r.id = c.reserved_registration
+            WHERE c.campaign = $1 ORDER BY c.created_at,c.code`,
+        [this.campaign, new Date(individualCouponDeadline)]);
+        return result.rows;
+    }
+
+    async disableIndividualCoupon(code) {
+        if (!isIndividualCoupon(code)) throw couponError('Invalid coupon code.');
+        const result = await this.pool.query(`UPDATE gala_individual_coupons SET disabled_at = now()
+            WHERE campaign = $1 AND code = $2 AND reserved_registration IS NULL
+            AND redeemed_at IS NULL AND disabled_at IS NULL RETURNING code`, [this.campaign, code]);
+        if (!result.rowCount) throw couponError('Coupon is not available to disable.', 409);
+    }
+
+    async holdCanceledIndividualCoupon(code, checkoutKey, orderId, linkId) {
+        return this.transaction(async client => {
+            const result = await client.query(`SELECT id,state,order_id,payment_link_id,payment_id FROM gala_ticket_registrations
+                WHERE campaign = $1 AND checkout_key = $2 FOR UPDATE`, [this.campaign, checkoutKey]);
+            const registration = result.rows[0];
+            if (!registration || registration.order_id !== orderId || registration.payment_link_id !== linkId ||
+                registration.payment_id || !['pending', 'cancelled'].includes(registration.state)) {
+                throw new Error('Coupon registration does not match the canceled Square order.');
+            }
+            const coupon = await client.query(`SELECT code FROM gala_individual_coupons
+                WHERE campaign = $1 AND code = $2 AND reserved_registration = $3 AND redeemed_at IS NULL FOR UPDATE`,
+            [this.campaign, code, registration.id]);
+            if (!coupon.rowCount) throw new Error('Coupon reservation could not be verified.');
+            await client.query("UPDATE gala_ticket_registrations SET state = 'cancelled', payment_status = 'CANCELED' WHERE id = $1",
+                [registration.id]);
         });
     }
 
@@ -159,6 +236,12 @@ class TicketStore {
             if (registration.state !== 'pending') {
                 if (registration.state !== kind || registration.payment_id !== paymentId) throw new Error('Ticket confirmation identity changed.');
                 return;
+            }
+            if (isIndividualCoupon(registration.coupon_code)) {
+                const redeemed = await client.query(`UPDATE gala_individual_coupons SET redeemed_at = now()
+                    WHERE campaign = $1 AND code = $2 AND reserved_registration = $3
+                    AND redeemed_at IS NULL RETURNING code`, [this.campaign, registration.coupon_code, id]);
+                if (!redeemed.rowCount) throw new Error('Coupon reservation cannot be confirmed.');
             }
             for (let ordinal = 1; ordinal <= registration.adults + registration.children; ordinal++) {
                 await client.query('INSERT INTO gala_admission_tickets(id,registration_id,token,ordinal,kind) VALUES ($1,$2,$3,$4,$5)',

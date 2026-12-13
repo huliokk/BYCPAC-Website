@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Staff coupon manager / 优惠码管理</title>
+  <link rel="stylesheet" href="/tickets.css" />
+  <script src="/coupon-admin.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>Staff coupon manager / 优惠码管理</h1>
+    <p>Each code makes one ticket order free, up to 10 tickets. Donations and their 5% fee remain payable. Codes expire at the end of January 15, 2027, Eastern time. Keep codes private. / 每个优惠码可免除一笔订单的门票费用，最多10张；捐款及其5%手续费仍需支付。优惠码于美东时间2027年1月15日结束时过期，请保密。</p>
+    <p id="status" role="status" aria-live="polite"></p>
+    <form id="login">
+      <label for="password">Staff password / 工作人员密码</label>
+      <input id="password" type="password" autocomplete="current-password" minlength="16" maxlength="256" required />
+      <button type="submit">Sign in / 登录</button>
+    </form>
+    <section id="manager" hidden>
+      <form id="generate">
+        <label for="count">Number of codes / 优惠码数量 (1–300)</label>
+        <input id="count" type="number" min="1" max="300" value="300" required />
+        <button type="submit">Generate codes / 生成优惠码</button>
+      </form>
+      <button id="export" type="button">Download CSV / 下载 CSV</button>
+      <button id="refresh" type="button">Refresh / 刷新</button>
+      <button id="logout" type="button">Sign out / 退出</button>
+      <p>Reserved codes cannot be disabled while a checkout is active. / 付款中的优惠码不能停用。</p>
+      <div id="coupons"></div>
+    </section>
+  </main>
+</body>
+</html>

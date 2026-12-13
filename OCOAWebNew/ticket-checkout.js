@@ -33,6 +33,7 @@ window.initializeTicketCheckout = function (options) {
     let cancellationError = '';
     let blockCheckout = false;
     let holdForm = false;
+    const isFreeCoupon = code => code === 'GalaFreeAdmission' || /^OCOA-[A-F0-9]{24}$/.test(code || '');
 
     function selection() {
         if (!/^\d+$/.test(adults.value) || !/^\d+$/.test(children.value)) return null;
@@ -54,9 +55,9 @@ window.initializeTicketCheckout = function (options) {
     }
 
     function subtotal(current) {
-        const adult = current.couponCode === 'GalaFreeAdmission' ? 0 : current.couponCode === 'Early Bird'
+        const adult = isFreeCoupon(current.couponCode) ? 0 : current.couponCode === 'Early Bird'
             ? config.earlyBirdAdultCents : config.adultCents;
-        const child = current.couponCode === 'GalaFreeAdmission' ? 0 : current.couponCode === 'Early Bird'
+        const child = isFreeCoupon(current.couponCode) ? 0 : current.couponCode === 'Early Bird'
             ? config.earlyBirdChildCents : config.childCents;
         return current.adults * adult + current.children * child + current.donationCents;
     }
@@ -117,7 +118,7 @@ window.initializeTicketCheckout = function (options) {
             if (confirmRegistrantEmail) confirmRegistrantEmail.required = contactRequired;
             if (recordHelp) recordHelp.hidden = !config || !config.ticketsEnabled;
             applyCoupon.disabled = inFlight || Boolean(pending) || !coupon.value.trim();
-            button.innerHTML = appliedCode === 'GalaFreeAdmission' && current && current.donationCents === 0
+            button.innerHTML = isFreeCoupon(appliedCode) && current && current.donationCents === 0
                 ? '<span class="lang-en">Confirm free registration</span><span class="lang-zh">确认免费登记</span>'
                 : '<span class="lang-en">Continue to Square</span><span class="lang-zh">前往 Square 付款</span>';
         }
@@ -194,12 +195,14 @@ window.initializeTicketCheckout = function (options) {
                 if (!response.ok && result.code === 'INVALID_COUPON') {
                     throw new Error('Invalid coupon. / 优惠码无效。');
                 }
-                if (!response.ok || result.valid !== true || (coupon.value.trim() === 'Early Bird'
-                    ? result.kind !== 'earlyBird'
+                const code = coupon.value.trim();
+                if (!response.ok || result.valid !== true || (code === 'Early Bird'
+                    ? result.kind !== 'earlyBird' : /^OCOA-[A-F0-9]{24}$/.test(code)
+                    ? result.kind !== 'individual'
                     : !Number.isInteger(result.remainingTickets) || result.remainingTickets < 0 || result.remainingTickets > 100)) {
                     throw new Error(response.ok ? 'Invalid coupon response.' : result.error || 'Unable to check coupon.');
                 }
-                if (coupon.value.trim() !== 'Early Bird' && result.remainingTickets === 0) throw new Error('No complimentary tickets remain.');
+                if (code === 'GalaFreeAdmission' && result.remainingTickets === 0) throw new Error('No complimentary tickets remain.');
                 appliedCode = coupon.value.trim();
                 couponStatus.textContent = '';
                 message = 'The coupon successfully applied. / 优惠码已成功使用。';
@@ -273,14 +276,14 @@ window.initializeTicketCheckout = function (options) {
             }
             lock(true);
             stage = 'request';
-            status.textContent = pending.couponCode === 'GalaFreeAdmission' && pending.donationCents === 0
+            status.textContent = isFreeCoupon(pending.couponCode) && pending.donationCents === 0
                 ? 'Recording complimentary registration in Square… / 正在 Square 中记录免费登记…'
                 : 'Creating Square checkout… / 正在创建 Square 付款页面…';
             const response = await fetch(options.paymentEndpoint, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(pending),
-                signal: AbortSignal.timeout(pending.couponCode === 'GalaFreeAdmission' && pending.donationCents === 0 ? 45000 : 25000)
+                signal: AbortSignal.timeout(isFreeCoupon(pending.couponCode) && pending.donationCents === 0 ? 45000 : 25000)
             });
             const result = await response.json();
             if (response.ok) {
@@ -328,7 +331,7 @@ window.initializeTicketCheckout = function (options) {
                     status.textContent = 'Registration saved in Square. Save your order number; no payment receipt email is promised for a free order. / 登记已保存在 Square，请保存订单号；免费订单不保证发送付款收据邮件。';
                     return;
                 }
-                if (pending.couponCode === 'GalaFreeAdmission' && pending.donationCents === 0) {
+                if (isFreeCoupon(pending.couponCode) && pending.donationCents === 0) {
                     throw new Error('Square did not confirm complimentary registration.');
                 }
                 const url = new URL(result.url);
@@ -520,7 +523,13 @@ window.initializeTicketCheckout = function (options) {
                 blockCheckout = false;
                 config = currentSettings;
                 if (booking) booking.hidden = true;
-                status.textContent = 'Previous Square checkout canceled. You can now edit your selection. / 之前的 Square 付款页面已取消，现在可以修改购票选择。';
+                if (result.individualCouponHeld === true) {
+                    appliedCode = '';
+                    coupon.value = '';
+                    status.textContent = 'Previous checkout canceled. Your individual coupon remains reserved for organizer review; contact the organizer before using it again. / 之前的付款页面已取消。您的个人优惠码仍被保留待主办方核查，请联系主办方。';
+                } else {
+                    status.textContent = 'Previous Square checkout canceled. You can now edit your selection. / 之前的 Square 付款页面已取消，现在可以修改购票选择。';
+                }
             } else if (pending && previousAwaitingResponse) {
                 status.textContent = 'The previous checkout response was not saved. Continue to safely recover the same Square checkout. / 上次未能保存付款页面结果，请继续以安全方式恢复同一 Square 付款页面。';
             } else if (pending && !options.cancelEndpoint) {

@@ -5,6 +5,108 @@ const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { CouponStore } = require('./coupon-store');
 const { TicketStore } = require('./ticket-store');
+const { individualCouponDeadline } = require('./ticket-order');
+const { TicketService } = require('./ticket-service');
+
+test('individual coupons reserve atomically, confirm once, and retain canceled checkout reservations',
+    { skip: !process.env.COUPON_TEST_DATABASE_URL || Date.now() >= individualCouponDeadline }, async () => {
+        assert.equal(process.env.SQUARE_ENVIRONMENT, 'sandbox', 'Use only the development sandbox database.');
+        const campaign = `test-individual:${randomUUID()}`;
+        const pools = [new CouponStore(process.env.COUPON_TEST_DATABASE_URL), new CouponStore(process.env.COUPON_TEST_DATABASE_URL)];
+        const stores = pools.map(pool => new TicketStore(pool.pool, campaign));
+        let initialized = false;
+        try {
+            await pools[0].initialize(campaign);
+            await stores[0].initialize();
+            initialized = true;
+            const codes = await stores[0].generateIndividualCoupons(300);
+            assert.equal(new Set(codes).size, 300);
+            assert.ok(codes.every(code => /^OCOA-[A-F0-9]{24}$/.test(code)));
+            const input = { adults: 1, children: 0, donationCents: 0, couponCode: codes[0], pricingVersion: 2,
+                registrantName: 'Test', registrantEmail: 'test@example.com' };
+            const attempts = await Promise.allSettled(Array.from({ length: 10 }, (_, index) =>
+                stores[index % 2].begin({ ...input, idempotencyKey: randomUUID() }, 0)));
+            assert.equal(attempts.filter(result => result.status === 'fulfilled').length, 1);
+            const registration = attempts.find(result => result.status === 'fulfilled').value;
+            assert.equal(await stores[1].individualCouponAvailable(codes[0]), false);
+            await stores[0].attachOrder(registration.id, { orderId: 'individual-order' });
+            await Promise.all([stores[0].confirm(registration.id, 'free'), stores[1].confirm(registration.id, 'free')]);
+            assert.equal((await stores[0].tickets(registration.id)).length, 1);
+            assert.equal((await stores[1].individualCoupons()).find(item => item.code === codes[0]).status, 'used');
+            await assert.rejects(stores[0].disableIndividualCoupon(codes[0]), /not available/);
+
+            const pending = await stores[0].begin({ ...input, couponCode: codes[1], donationCents: 100,
+                idempotencyKey: randomUUID() }, 105);
+            await stores[0].attachOrder(pending.id, { orderId: 'cancel-order', paymentLinkId: 'cancel-link' });
+            assert.equal((await stores[0].individualCoupons()).find(item => item.code === codes[1]).order_id, 'cancel-order');
+            await assert.rejects(stores[0].holdCanceledIndividualCoupon(codes[1], pending.checkout_key, 'wrong-order', 'cancel-link'));
+            assert.equal(await stores[0].individualCouponAvailable(codes[1]), false);
+            await stores[1].holdCanceledIndividualCoupon(codes[1], pending.checkout_key, 'cancel-order', 'cancel-link');
+            await stores[0].holdCanceledIndividualCoupon(codes[1], pending.checkout_key, 'cancel-order', 'cancel-link');
+            assert.equal(await stores[0].individualCouponAvailable(codes[1]), false);
+            assert.equal((await stores[0].byId(pending.id)).state, 'cancelled');
+            await assert.rejects(stores[0].disableIndividualCoupon(codes[1]), /not available/);
+            assert.equal(await stores[1].individualCouponAvailable(codes[1]), false);
+            await stores[1].confirm(pending.id, 'paid', 'late-payment');
+            assert.equal((await stores[0].tickets(pending.id)).length, 0);
+
+            const config = { environment: 'sandbox', locationId: 'test-location',
+                accessToken: 'test-token', publicOrigin: 'https://tickets.example' };
+            const orders = new Map();
+            const square = async (url, options) => {
+                if (options.method === 'POST' && url.endsWith('/v2/orders')) {
+                    const body = JSON.parse(options.body);
+                    const order = { ...body.order, id: 'zero-order', state: 'OPEN', total_money: { amount: 0, currency: 'USD' } };
+                    orders.set(order.id, order);
+                    return new Response(JSON.stringify({ order }));
+                }
+                if (options.method === 'POST' && url.endsWith('/zero-order/pay')) {
+                    const order = { ...orders.get('zero-order'), state: 'COMPLETED' };
+                    orders.set(order.id, order);
+                    return new Response(JSON.stringify({ order }));
+                }
+                if (options.method === 'POST' && url.endsWith('/v2/online-checkout/payment-links')) {
+                    const body = JSON.parse(options.body);
+                    const order = { ...body.order, id: 'donation-order', state: 'OPEN', total_money: { amount: 105, currency: 'USD' } };
+                    orders.set(order.id, order);
+                    return new Response(JSON.stringify({ payment_link: { id: 'donation-link', order_id: order.id,
+                        url: 'https://sandbox.square.link/u/example' }, related_resources: { orders: [order] } }));
+                }
+                if (url.endsWith('/v2/payments/test-payment')) return new Response(JSON.stringify({ payment: {
+                    id: 'test-payment', order_id: 'donation-order', location_id: config.locationId, status: 'COMPLETED',
+                    amount_money: { amount: 105, currency: 'USD' }, total_money: { amount: 105, currency: 'USD' }
+                } }));
+                if (url.endsWith('/v2/orders/donation-order')) return new Response(JSON.stringify({ order: orders.get('donation-order') }));
+                throw new Error('Unexpected mocked Square request.');
+            };
+            const service = new TicketService(config, stores[0], pools[0], square);
+            const freeInput = { ...input, couponCode: codes[2], idempotencyKey: randomUUID(),
+                confirmRegistrantEmail: input.registrantEmail };
+            const free = await service.checkout(freeInput);
+            assert.equal(free.ticketStatus, 'free');
+            assert.equal(free.amountCents, 0);
+            assert.deepEqual(await service.checkout(freeInput), free);
+            assert.equal((await stores[0].individualCoupons()).find(item => item.code === codes[2]).status, 'used');
+            const paid = await service.checkout({ ...freeInput, couponCode: codes[3], idempotencyKey: randomUUID(), donationCents: 100 });
+            assert.equal(paid.amountCents, 105);
+            assert.equal(paid.ticketStatus, 'pending');
+            assert.equal((await stores[0].individualCoupons()).find(item => item.code === codes[3]).status, 'reserved');
+            await service.verifyPayment('test-payment');
+            assert.equal((await stores[0].individualCoupons()).find(item => item.code === codes[3]).status, 'used');
+        } finally {
+            try {
+                if (initialized) {
+                    await pools[0].pool.query(`DELETE FROM gala_admission_tickets WHERE registration_id IN
+                        (SELECT id FROM gala_ticket_registrations WHERE campaign = $1)`, [campaign]);
+                    await pools[0].pool.query('DELETE FROM gala_individual_coupons WHERE campaign = $1', [campaign]);
+                    await pools[0].pool.query('DELETE FROM gala_ticket_registrations WHERE campaign = $1', [campaign]);
+                    await pools[0].pool.query('DELETE FROM gala_coupon_capacity WHERE campaign = $1', [campaign]);
+                }
+            } finally {
+                await Promise.all(pools.map(pool => pool.close()));
+            }
+        }
+    });
 
 test('PostgreSQL persists unique confirmed tickets, atomic admission and leased email retries',
     { skip: !process.env.COUPON_TEST_DATABASE_URL }, async () => {
