@@ -95,6 +95,9 @@ body::before {
 .ticket-total { font-weight: 600; color: var(--gold-light); }
 .ticket-validation { color: #ffb4a9; }
 .ticket-validation:empty { display: none; }
+#ticketPayArea { display: inline-block; }
+#ticketPayArea[title]:not([title=""]) { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M5 5l14 14M19 5L5 19' fill='none' stroke='white' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M5 5l14 14M19 5L5 19' fill='none' stroke='%23b00020' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E") 12 12, not-allowed; }
+#ticketPayArea[title]:not([title=""]) button:disabled { pointer-events: none; }
 .sandbox-checkout #card-container {
   background: #fff;
   border-radius: var(--radius-sm);

@@ -5,6 +5,8 @@ window.initializeTicketCheckout = function (options) {
     form.noValidate = true;
     const element = suffix => document.getElementById(options.prefix + suffix);
     const button = element('PayButton');
+    const payArea = element('PayArea');
+    const payHint = element('PayHint');
     const status = element('Status');
     const adults = element('Adults');
     const children = element('Children');
@@ -108,6 +110,12 @@ window.initializeTicketCheckout = function (options) {
         const hasEmail = current && (current.registrantEmail || current.confirmRegistrantEmail);
         button.disabled = !config || !current || inFlight || completed || blockCheckout ||
             Boolean(issue && (!emailIssue(current) || !hasEmail));
+        if (payArea && payHint) {
+            const needsRegistration = Boolean(config && current && !inFlight && !completed &&
+                !blockCheckout && issue && button.disabled);
+            payHint.hidden = !needsRegistration;
+            payArea.title = needsRegistration ? 'Complete registration above. / 请先完成上方登记。' : '';
+        }
         if (coupon) {
             couponFields.hidden = !config || (config.ticketPricingVersion !== 2 && config.couponEnabled !== true);
             const contactRequired = Boolean(appliedCode || (config && config.ticketsEnabled));

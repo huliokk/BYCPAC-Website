@@ -323,6 +323,8 @@ async function setupPage(responses, storage = new Map(), settings = pricing) {
     const total = {};
     const status = {};
     const button = {};
+    const payArea = {};
+    const payHint = { hidden: true };
     const coupon = input('');
     const name = input('');
     const email = input('');
@@ -333,7 +335,7 @@ async function setupPage(responses, storage = new Map(), settings = pricing) {
     const error = {};
     const registrantHelp = { hidden: true };
     const elements = { ticketForm: form, ticketAdults: adults, ticketChildren: children, ticketDonation: donation,
-        ticketTotal: total, ticketStatus: status, ticketPayButton: button, ticketError: error,
+        ticketTotal: total, ticketStatus: status, ticketPayButton: button, ticketPayArea: payArea, ticketPayHint: payHint, ticketError: error,
         ticketCoupon: coupon, ticketApplyCoupon: apply, ticketCouponFields: {}, ticketCouponStatus: { textContent: '' },
         ticketRegistrantFields: {}, ticketRegistrantName: name, ticketRegistrantEmail: email,
         ticketConfirmRegistrantEmail: confirmEmail, ticketRegistrantHelp: registrantHelp,
@@ -369,12 +371,36 @@ async function setupPage(responses, storage = new Map(), settings = pricing) {
         configEndpoint: '/api/checkout-config', paymentEndpoint: '/api/payment-link', couponEndpoint: '/api/coupon-check',
         cancelEndpoint: '/api/payment-link/cancel',
         adultCents: settings.adultCents, childCents: settings.childCents, storageKey: 'checkout-test' });
-    return { form, adults, children, donation, total, button, status, error, alerts, requests, cancelRequests, lookups, storage, coupon, name, email, confirmEmail, registrantHelp, apply, confirmation, booking, pageshow,
+    return { form, adults, children, donation, total, button, payArea, payHint, status, error, alerts, requests, cancelRequests, lookups, storage, coupon, name, email, confirmEmail, registrantHelp, apply, confirmation, booking, pageshow,
         fee: elements.ticketFee,
         couponStatus: elements.ticketCouponStatus, redirect: () => redirected,
         setEnvironment: environment => { settings = { ...settings, environment }; },
         setTicketsEnabled: ticketsEnabled => { settings = { ...settings, ticketsEnabled }; } };
 }
+
+test('disabled checkout explains when registration is incomplete', async () => {
+    const settings = { ...pricing, adultCents: 3000, childCents: 2000, ticketPricingVersion: 2,
+        feePercent: 5, earlyBirdCode: 'Early Bird', earlyBirdDeadline: Date.parse('2027-01-01T05:00:00Z'),
+        earlyBirdAdultCents: 2500, earlyBirdChildCents: 1500, couponEnabled: true, ticketsEnabled: true };
+    const page = await setupPage([], new Map(), settings);
+    assert.equal(page.button.disabled, true);
+    assert.equal(page.payHint.hidden, false);
+    assert.match(page.payArea.title, /Complete registration above/);
+    page.adults.value = '0';
+    page.children.value = '0';
+    page.adults.change();
+    assert.equal(page.payHint.hidden, true);
+    assert.equal(page.payArea.title, '');
+    page.adults.value = '1';
+    page.adults.change();
+    page.name.value = 'Test';
+    page.email.value = 'test@example.com';
+    page.confirmEmail.value = 'test@example.com';
+    page.confirmEmail.change();
+    assert.equal(page.button.disabled, false);
+    assert.equal(page.payHint.hidden, true);
+    assert.equal(page.payArea.title, '');
+});
 
 test('new checkout displays the fee, requires matching email, and applies Early Bird only on request', async () => {
     const settings = { ...pricing, adultCents: 3000, childCents: 2000, ticketPricingVersion: 2,
