@@ -157,7 +157,7 @@ function createServer(config, squareFetch = fetch, couponStore, ticketService) {
                 const result = bookingApi ? await ticketService.store.booking(bookingApi[1]) : await ticketService.store.ticket(ticketApi[1]);
                 if (!result) return json(404, { error: 'Ticket or registration not found.' });
                 if (ticketApi && ticketApi[2]) {
-                    const png = await ticketService.qr(ticketApi[1]);
+                    const png = await ticketService.qr(ticketApi[1], result.kind);
                     res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' });
                     return res.end(png);
                 }

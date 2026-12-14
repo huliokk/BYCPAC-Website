@@ -364,8 +364,24 @@ test('unknown orders never issue tickets, and cancelled orders block matching re
 
 test('QR PNGs independently decode to the precise per-ticket URL', async () => {
     const service = new TicketService(config, {}, null);
-    assert.equal(decoded(await service.qr(token)), `${config.publicOrigin}/ticket/${token}`);
-    assert.throws(() => service.qr('../bad'), /Invalid ticket/);
+    for (const kind of ['adult', 'child']) {
+        for (const sample of [token, '0123456789abcdef'.repeat(3), 'fedcba9876543210'.repeat(3)]) {
+            const png = await service.qr(sample, kind);
+            assert.equal(decoded(png), `${config.publicOrigin}/ticket/${sample}`);
+            const image = PNG.sync.read(png);
+            let bluePixels = 0;
+            for (let y = 140; y < 180; y++) {
+                for (let x = 110; x < 210; x++) {
+                    const index = (y * image.width + x) * 4;
+                    if (image.data[index] === 0 && image.data[index + 1] === 70 && image.data[index + 2] === 180) bluePixels++;
+                }
+            }
+            assert.ok(bluePixels > 0, 'Ticket kind must be blue in the QR center.');
+        }
+    }
+    assert.notDeepEqual(await service.qr(token, 'adult'), await service.qr(token, 'child'));
+    assert.throws(() => service.qr('../bad', 'adult'), /Invalid ticket/);
+    assert.throws(() => service.qr(token, 'other'), /Invalid ticket kind/);
 });
 
 test('production ticket emails use live URLs and omit sandbox-only admission warnings', async () => {
@@ -379,7 +395,9 @@ test('production ticket emails use live URLs and omit sandbox-only admission war
     assert.ok(payload.text.includes(`${production.publicOrigin}/tickets/${registration.booking_token}`));
     assert.equal(payload.attachments.length, registration.adults + registration.children);
     for (let index = 0; index < tickets.length; index++) {
-        assert.equal(decoded(Buffer.from(payload.attachments[index].content, 'base64')),
+        const attachment = Buffer.from(payload.attachments[index].content, 'base64');
+        assert.deepEqual(attachment, await service.qr(tickets[index].token, tickets[index].kind));
+        assert.equal(decoded(attachment),
             `${production.publicOrigin}/ticket/${tickets[index].token}`);
     }
 });
@@ -718,10 +736,12 @@ test('ticket APIs validate signatures, staff auth and origin without admitting v
     let notifications = 0;
     let corrections = 0;
     let statusChecks = 0;
+    let qrKind;
+    let ticketKind = 'adult';
     const statusResult = { paymentStatus: 'COMPLETED', refundedCents: 100 };
     const service = {
         store: {
-            ticket: async () => ({ kind: 'adult', ordinal: 1, state: 'paid', checked_in_at: null }),
+            ticket: async () => ({ kind: ticketKind, ordinal: 1, state: 'paid', checked_in_at: null }),
             booking: async () => ({ id: 'private-db-id', state: 'pending', tickets: [] }),
             checkIn: async () => {
                 if (admitted) throw couponError('Ticket has already been checked in.', 409);
@@ -729,7 +749,11 @@ test('ticket APIs validate signatures, staff auth and origin without admitting v
                 return { checkedInAt: new Date() };
             }
         },
-        qr: async () => Buffer.from('test-png'),
+        qr: async (ticketToken, kind) => {
+            assert.equal(ticketToken, token);
+            qrKind = kind;
+            return Buffer.from('test-png');
+        },
         event: async body => { assert.equal(body.type, 'payment.updated'); notifications++; },
         correctRejectedEmail: async (bookingToken, body) => {
             assert.equal(bookingToken, token);
@@ -755,6 +779,11 @@ test('ticket APIs validate signatures, staff auth and origin without admitting v
         assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
         assert.ok(response.headers.get('content-security-policy').includes("script-src 'self'"));
         assert.equal((await fetch(`${base}/api/tickets/${token}`)).status, 200);
+        assert.equal((await fetch(`${base}/api/tickets/${token}/qr.png`)).status, 200);
+        assert.equal(qrKind, 'adult');
+        ticketKind = 'child';
+        assert.equal((await fetch(`${base}/api/tickets/${token}/qr.png`)).status, 200);
+        assert.equal(qrKind, 'child');
         assert.equal(admitted, 0);
         assert.equal((await (await fetch(`${base}/api/registrations/${token}`)).json()).id, undefined);
         assert.equal((await post(`/api/tickets/${token}/check-in`)).status, 401);

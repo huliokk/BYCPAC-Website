@@ -3,6 +3,7 @@
 const { createHmac, createHash, timingSafeEqual } = require('node:crypto');
 const { setTimeout: delay } = require('node:timers/promises');
 const QRCode = require('qrcode');
+const { PNG } = require('pngjs');
 const { livePricing, legacyPricing, earlyBirdCode, earlyBirdDeadline, isIndividualCoupon, pricingForCoupon,
     validSelection, amountCents, createPaymentLink, createCancellationToken, verifyOrder } = require('./ticket-order');
 const { couponCode, validContact, normalizeRegistration, registerWithCoupon, createFreeOrder } = require('./coupon-registration');
@@ -11,6 +12,50 @@ const { createStoredGmailSender } = require('./gmail-oauth');
 
 const validToken = value => typeof value === 'string' && /^[0-9a-f]{48}$/.test(value);
 const ticketEmailBcc = 'ocoatickets@gmail.com';
+const ticketLabelGlyphs = {
+    A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
+    C: ['01110', '10001', '10000', '10000', '10000', '10001', '01110'],
+    d: ['00001', '00001', '01101', '10011', '10001', '10011', '01101'],
+    h: ['10000', '10000', '10110', '11001', '10001', '10001', '10001'],
+    i: ['00100', '00000', '01100', '00100', '00100', '00100', '01110'],
+    l: ['01100', '00100', '00100', '00100', '00100', '00100', '01110'],
+    t: ['00100', '00100', '11110', '00100', '00100', '00101', '00010'],
+    u: ['00000', '00000', '10001', '10001', '10001', '10011', '01101']
+};
+
+function labelTicketQr(buffer, kind) {
+    const image = PNG.sync.read(buffer);
+    const label = kind === 'adult' ? 'Adult' : 'Child';
+    const scale = 3;
+    const width = (label.length * 6 - 1) * scale;
+    const height = 7 * scale;
+    const left = Math.floor((image.width - width) / 2);
+    const top = Math.floor((image.height - height) / 2);
+    for (let y = top - 5; y < top + height + 5; y++) {
+        for (let x = left - 5; x < left + width + 5; x++) {
+            const index = (y * image.width + x) * 4;
+            image.data[index] = image.data[index + 1] = image.data[index + 2] = image.data[index + 3] = 255;
+        }
+    }
+    for (const [letterIndex, letter] of [...label].entries()) {
+        for (const [row, pixels] of ticketLabelGlyphs[letter].entries()) {
+            for (let column = 0; column < pixels.length; column++) {
+                if (pixels[column] !== '1') continue;
+                for (let dy = 0; dy < scale; dy++) {
+                    for (let dx = 0; dx < scale; dx++) {
+                        const x = left + (letterIndex * 6 + column) * scale + dx;
+                        const y = top + row * scale + dy;
+                        const index = (y * image.width + x) * 4;
+                        image.data[index] = 0;
+                        image.data[index + 1] = 70;
+                        image.data[index + 2] = 180;
+                    }
+                }
+            }
+        }
+    }
+    return PNG.sync.write(image);
+}
 
 function validSignature(key, notificationUrl, body, signature) {
     if (typeof signature !== 'string' || !/^[A-Za-z0-9+/]{43}=$/.test(signature)) return false;
@@ -246,10 +291,12 @@ class TicketService {
         };
     }
 
-    qr(ticketToken) {
+    qr(ticketToken, kind) {
         if (!validToken(ticketToken)) throw couponError('Invalid ticket identifier.');
+        if (!['adult', 'child'].includes(kind)) throw new Error('Invalid ticket kind.');
         return QRCode.toBuffer(`${this.config.publicOrigin}/ticket/${ticketToken}`,
-            { type: 'png', width: 320, margin: 4, errorCorrectionLevel: 'M' });
+            { type: 'png', width: 320, margin: 4, errorCorrectionLevel: 'H' })
+            .then(buffer => labelTicketQr(buffer, kind));
     }
 
     async emailPayload(registration) {
@@ -265,7 +312,7 @@ class TicketService {
         for (const ticket of tickets) {
             lines.push(`${ticket.kind} ticket ${ticket.ordinal}: ${this.config.publicOrigin}/ticket/${ticket.token}`);
             attachments.push({ filename: `gala-${ticket.kind}-${ticket.ordinal}.png`,
-                content: (await this.qr(ticket.token)).toString('base64') });
+                content: (await this.qr(ticket.token, ticket.kind)).toString('base64') });
         }
         lines.push('', 'Bring each ticket QR to staff for check-in. Keep ticket links private.');
         return { from: this.config.emailFrom, to: [registration.registrant_email], bcc: [ticketEmailBcc],
