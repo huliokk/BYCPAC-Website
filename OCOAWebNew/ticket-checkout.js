@@ -123,6 +123,7 @@ window.initializeTicketCheckout = function (options) {
                 ? '<span class="lang-en">Confirm free registration</span><span class="lang-zh">确认免费登记</span>'
                 : '<span class="lang-en">Continue to Square</span><span class="lang-zh">前往 Square 付款</span>';
             if (appliedCode) {
+                couponStatus.className = 'ticket-validation';
                 couponStatus.textContent = completed ? '' : 'Coupon successfully applied! Complete the steps below to finish your purchase. / 优惠码已成功使用！请完成以下步骤以完成购买。';
             }
         }

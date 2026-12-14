@@ -412,6 +412,7 @@ test('new checkout displays the fee, requires matching email, and applies Early 
     await page.apply.click();
     assert.match(page.alerts.pop(), /The coupon successfully applied/);
     assert.match(page.couponStatus.textContent, /Coupon successfully applied! Complete the steps below to finish your purchase\./);
+    assert.equal(page.couponStatus.className, 'ticket-validation');
     assert.equal(page.total.textContent, '$112.71');
     assert.equal(page.fee.textContent, '$5.37');
     page.coupon.value = 'different';
@@ -607,7 +608,7 @@ test('editing the applied coupon restores ticket prices and invalid coupons neve
     assert.match(page.alerts[3], /Unable to check coupon availability/);
     assert.equal(page.total.textContent, '$112.34');
     await page.apply.click();
-    assert.equal(page.couponStatus.className, '');
+    assert.equal(page.couponStatus.className, 'ticket-validation');
     assert.match(page.couponStatus.textContent, /Coupon successfully applied!/);
 });
 
