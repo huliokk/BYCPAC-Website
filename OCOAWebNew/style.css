@@ -762,126 +762,6 @@ img { max-width: 100%; display: block; }
   line-height: 1.75;
 }
 
-/* ---- Leadership ---- */
-.leadership-section {
-  padding: 120px 0;
-  background: rgba(10,5,7,0.4);
-}
-
-.leadership-featured {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 24px;
-  margin-bottom: 60px;
-}
-
-.leader-card {
-  background: var(--dark-card);
-  border: 1px solid rgba(212,160,23,0.1);
-  border-radius: var(--radius);
-  padding: 36px 28px;
-  text-align: center;
-  transition: transform var(--transition), border-color var(--transition), box-shadow var(--transition);
-}
-.leader-card:hover {
-  transform: translateY(-6px);
-  border-color: rgba(212,160,23,0.3);
-  box-shadow: 0 16px 48px rgba(0,0,0,0.4), var(--shadow-glow);
-}
-
-.leader-avatar {
-  width: 72px; height: 72px;
-  background: linear-gradient(135deg, var(--red), var(--red-deep));
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--font-zh);
-  font-size: 1.8rem;
-  font-weight: 900;
-  color: var(--white);
-  margin: 0 auto 20px;
-  border: 2px solid rgba(212,160,23,0.25);
-  animation: pulse-glow 3s ease-in-out infinite;
-}
-
-.leader-role {
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.15em;
-  text-transform: uppercase;
-  color: var(--gold);
-  background: rgba(212,160,23,0.08);
-  border: 1px solid rgba(212,160,23,0.15);
-  padding: 3px 12px;
-  border-radius: 12px;
-  display: inline-block;
-  margin-bottom: 12px;
-}
-
-.leader-name {
-  font-size: 1.1rem;
-  font-weight: 700;
-  color: var(--white);
-}
-.leader-name .lang-zh {
-  display: inline;
-  font-family: var(--font-zh);
-  font-size: 0.95rem;
-  color: var(--text-muted);
-  margin-left: 4px;
-}
-
-.board-members-title {
-  font-size: 1.1rem;
-  font-weight: 700;
-  color: var(--text-muted);
-  text-align: center;
-  margin-bottom: 24px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  font-size: 0.85rem;
-}
-.board-members-grid {
-  display: flex;
-  justify-content: center;
-  gap: 24px;
-  flex-wrap: wrap;
-}
-.board-member {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  background: var(--dark-card);
-  border: 1px solid rgba(255,255,255,0.06);
-  border-radius: 40px;
-  padding: 12px 24px 12px 12px;
-  font-size: 0.95rem;
-  color: var(--text-muted);
-  transition: border-color var(--transition);
-}
-.board-member:hover { border-color: rgba(212,160,23,0.2); }
-.board-avatar {
-  width: 40px; height: 40px;
-  background: rgba(212,160,23,0.1);
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--font-zh);
-  font-size: 1.1rem;
-  font-weight: 700;
-  color: var(--gold);
-  border: 1px solid rgba(212,160,23,0.2);
-  flex-shrink: 0;
-}
-.board-member .lang-zh {
-  display: inline;
-  font-family: var(--font-zh);
-  font-size: 0.85rem;
-  color: var(--text-muted);
-}
-
 /* ---- Membership ---- */
 .membership-section {
   padding: 120px 0;
@@ -1857,10 +1737,8 @@ img { max-width: 100%; display: block; }
 
 @media (max-width: 600px) {
   .gallery-grid { grid-template-columns: 1fr; }
-  .leadership-featured { grid-template-columns: 1fr 1fr; }
   .bylaws-grid { grid-template-columns: 1fr; }
   .about-cards { grid-template-columns: 1fr 1fr; }
-  .board-members-grid { flex-direction: column; align-items: center; }
   .lightbox-img-wrapper { width: 95vw; }
   .lightbox-prev { left: 8px; }
   .lightbox-next { right: 8px; }
