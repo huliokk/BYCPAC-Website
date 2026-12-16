@@ -3,11 +3,11 @@
 const { createHmac, timingSafeEqual } = require('node:crypto');
 
 const legacyPricing = Object.freeze({ adultCents: 2600, childCents: 1600, maxTickets: 10, maxDonationCents: 50000 });
-const livePricing = Object.freeze({ ...legacyPricing, adultCents: 3000, childCents: 2000, feePercent: 5 });
-const earlyBirdPricing = Object.freeze({ ...livePricing, adultCents: 2500, childCents: 1500 });
+const livePricing = Object.freeze({ ...legacyPricing, adultCents: 2500, childCents: 2000, feePercent: 5 });
+const earlyBirdPricing = Object.freeze({ ...livePricing, adultCents: 2000, childCents: 1500 });
 const sandboxPricing = Object.freeze({ ...legacyPricing, adultCents: 2500, childCents: 1500 });
 const earlyBirdCode = 'Early Bird';
-const earlyBirdDeadline = Date.parse('2027-01-01T05:00:00Z');
+const earlyBirdDeadline = Date.parse('2027-01-15T05:00:00Z');
 const individualCouponDeadline = Date.parse('2027-01-16T05:00:00Z');
 const isIndividualCoupon = code => typeof code === 'string' && /^OCOA-[A-F0-9]{24}$/.test(code);
 

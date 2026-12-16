@@ -43,20 +43,20 @@ test('new Early Bird checkout validates email, fee and deadline while preserving
         calls++;
         const body = JSON.parse(options.body);
         assert.deepEqual(body.order.line_items.map(item => [item.name, item.base_price_money.amount]), [
-            ['2027 Gala - Adult ticket', 2500], ['2027 Gala - Child ticket', 1500],
-            ['Optional donation', 1234], ['Convenience fee (5%)', 387]
+            ['2027 Gala - Adult ticket', 2000], ['2027 Gala - Child ticket', 1500],
+            ['Optional donation', 1234], ['Convenience fee (5%)', 337]
         ]);
         return json({ payment_link: { id: 'link-1', order_id: 'order-1', url: 'https://sandbox.square.link/u/test' },
-            related_resources: { orders: [{ ...order(), total_money: { amount: 8121, currency: 'USD' } }] } });
+            related_resources: { orders: [{ ...order(), total_money: { amount: 7071, currency: 'USD' } }] } });
     });
     const selected = { ...input, pricingVersion: 2, couponCode: 'Early Bird', confirmRegistrantEmail: 'qr@example.com' };
     await assert.rejects(service.checkout({ ...selected, pricingVersion: undefined }), /pricing has changed/);
     await assert.rejects(service.checkout({ ...selected, confirmRegistrantEmail: 'wrong@example.com' }), /do not match/);
     assert.equal(existing, false);
     const result = await service.checkout(selected);
-    assert.equal(result.amountCents, 8121);
+    assert.equal(result.amountCents, 7071);
     assert.equal(calls, 1);
-    Date.now.mock.mockImplementation(() => Date.parse('2027-01-01T05:00:00Z'));
+    Date.now.mock.mockImplementation(() => Date.parse('2027-01-15T05:00:00Z'));
     assert.deepEqual(await service.checkout(selected), result);
     assert.equal(calls, 1);
     existing = false;

@@ -161,8 +161,8 @@ window.initializeTicketCheckout = function (options) {
             settings.adultCents !== options.adultCents || settings.childCents !== options.childCents ||
             settings.maxTickets !== 10 || settings.maxDonationCents !== 50000 ||
             (settings.ticketPricingVersion === 2 && (settings.feePercent !== 5 ||
-                settings.earlyBirdCode !== 'Early Bird' || settings.earlyBirdAdultCents !== 2500 ||
-                settings.earlyBirdChildCents !== 1500 || settings.earlyBirdDeadline !== 1798779600000))) {
+                settings.earlyBirdCode !== 'Early Bird' || settings.earlyBirdAdultCents !== 2000 ||
+                settings.earlyBirdChildCents !== 1500 || settings.earlyBirdDeadline !== 1799989200000))) {
             throw new Error('Checkout pricing or environment is invalid.');
         }
         return settings;

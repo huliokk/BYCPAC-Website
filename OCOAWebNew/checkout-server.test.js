@@ -49,18 +49,18 @@ test('creates production checkout with exact adult, child and donation total and
         return squareResponse(request);
     }, async base => {
         const config = await (await fetch(`${base}/api/checkout-config`)).json();
-        assert.deepEqual(config, { ...pricing, adultCents: 3000, childCents: 2000, ticketPricingVersion: 2,
-            earlyBirdAdultCents: 2500, earlyBirdChildCents: 1500, earlyBirdCode: 'Early Bird',
-            earlyBirdDeadline: Date.parse('2027-01-01T05:00:00Z'), feePercent: 5 });
+        assert.deepEqual(config, { ...pricing, adultCents: 2500, childCents: 2000, ticketPricingVersion: 2,
+            earlyBirdAdultCents: 2000, earlyBirdChildCents: 1500, earlyBirdCode: 'Early Bird',
+            earlyBirdDeadline: Date.parse('2027-01-15T05:00:00Z'), feePercent: 5 });
         const response = await post(base, { ...selection, amount: 1, adultCents: 1 });
         const { cancelToken, ...result } = await response.json();
         assert.equal(typeof cancelToken, 'string');
         assert.deepEqual(result, {
-            url: 'https://square.link/u/example', orderId: 'order-123', amountCents: 13896, environment: 'production'
+            url: 'https://square.link/u/example', orderId: 'order-123', amountCents: 12846, environment: 'production'
         });
         assert.deepEqual(request.order.line_items.map(item => [item.quantity, item.base_price_money]), [
-            ['2', { amount: 3000, currency: 'USD' }], ['3', { amount: 2000, currency: 'USD' }],
-            ['1', { amount: 1234, currency: 'USD' }], ['1', { amount: 662, currency: 'USD' }]
+            ['2', { amount: 2500, currency: 'USD' }], ['3', { amount: 2000, currency: 'USD' }],
+            ['1', { amount: 1234, currency: 'USD' }], ['1', { amount: 612, currency: 'USD' }]
         ]);
         assert.equal(request.idempotency_key, key);
         assert.equal(request.checkout_options.allow_tipping, false);
@@ -281,15 +281,15 @@ test('coupon preview does not reserve tickets and insufficient allowance rejects
     });
 });
 
-test('Early Bird preview and new checkout expire at midnight Eastern on January 1', async t => {
-    t.mock.method(Date, 'now', () => Date.parse('2027-01-01T04:59:59.999Z'));
+test('Early Bird preview and new checkout expire at midnight Eastern on January 15', async t => {
+    t.mock.method(Date, 'now', () => Date.parse('2027-01-15T04:59:59.999Z'));
     let calls = 0;
     await withServer(async (url, options) => {
         calls++;
         const body = JSON.parse(options.body);
         assert.deepEqual(body.order.line_items.map(item => [item.name, item.base_price_money.amount]), [
-            ['2027 Gala - Adult ticket', 2500], ['2027 Gala - Child ticket', 1500],
-            ['Optional donation', 1234], ['Convenience fee (5%)', 537]
+            ['2027 Gala - Adult ticket', 2000], ['2027 Gala - Child ticket', 1500],
+            ['Optional donation', 1234], ['Convenience fee (5%)', 487]
         ]);
         return squareResponse(body);
     }, async base => {
@@ -299,8 +299,8 @@ test('Early Bird preview and new checkout expire at midnight Eastern on January 
         });
         assert.deepEqual(await (await preview()).json(), { valid: true, kind: 'earlyBird' });
         const paid = await post(base, { ...selection, couponCode: 'Early Bird' });
-        assert.equal((await paid.json()).amountCents, 11271);
-        Date.now.mock.mockImplementation(() => Date.parse('2027-01-01T05:00:00Z'));
+        assert.equal((await paid.json()).amountCents, 10221);
+        Date.now.mock.mockImplementation(() => Date.parse('2027-01-15T05:00:00Z'));
         assert.equal((await preview()).status, 400);
         assert.equal((await post(base, { ...selection, couponCode: 'Early Bird' })).status, 400);
         assert.equal(calls, 1);
@@ -379,9 +379,9 @@ async function setupPage(responses, storage = new Map(), settings = pricing) {
 }
 
 test('disabled checkout explains when registration is incomplete', async () => {
-    const settings = { ...pricing, adultCents: 3000, childCents: 2000, ticketPricingVersion: 2,
-        feePercent: 5, earlyBirdCode: 'Early Bird', earlyBirdDeadline: Date.parse('2027-01-01T05:00:00Z'),
-        earlyBirdAdultCents: 2500, earlyBirdChildCents: 1500, couponEnabled: true, ticketsEnabled: true };
+    const settings = { ...pricing, adultCents: 2500, childCents: 2000, ticketPricingVersion: 2,
+        feePercent: 5, earlyBirdCode: 'Early Bird', earlyBirdDeadline: Date.parse('2027-01-15T05:00:00Z'),
+        earlyBirdAdultCents: 2000, earlyBirdChildCents: 1500, couponEnabled: true, ticketsEnabled: true };
     const page = await setupPage([], new Map(), settings);
     assert.equal(page.button.disabled, true);
     assert.equal(page.payHint.hidden, false);
@@ -403,12 +403,12 @@ test('disabled checkout explains when registration is incomplete', async () => {
 });
 
 test('new checkout displays the fee, requires matching email, and applies Early Bird only on request', async () => {
-    const settings = { ...pricing, adultCents: 3000, childCents: 2000, ticketPricingVersion: 2,
-        feePercent: 5, earlyBirdCode: 'Early Bird', earlyBirdDeadline: Date.parse('2027-01-01T05:00:00Z'),
-        earlyBirdAdultCents: 2500, earlyBirdChildCents: 1500, couponEnabled: true, ticketsEnabled: true };
+    const settings = { ...pricing, adultCents: 2500, childCents: 2000, ticketPricingVersion: 2,
+        feePercent: 5, earlyBirdCode: 'Early Bird', earlyBirdDeadline: Date.parse('2027-01-15T05:00:00Z'),
+        earlyBirdAdultCents: 2000, earlyBirdChildCents: 1500, couponEnabled: true, ticketsEnabled: true };
     const page = await setupPage([{ ok: true, body: { valid: true, kind: 'earlyBird' } }], new Map(), settings);
-    assert.equal(page.total.textContent, '$138.96');
-    assert.equal(page.fee.textContent, '$6.62');
+    assert.equal(page.total.textContent, '$128.46');
+    assert.equal(page.fee.textContent, '$6.12');
     assert.equal(page.registrantHelp.hidden, false);
     page.name.value = 'Test';
     page.email.value = 'test@example.com';
@@ -439,29 +439,29 @@ test('new checkout displays the fee, requires matching email, and applies Early 
     assert.match(page.alerts.pop(), /The coupon successfully applied/);
     assert.match(page.couponStatus.textContent, /Coupon successfully applied! Complete the steps below to finish your purchase\./);
     assert.equal(page.couponStatus.className, 'ticket-validation');
-    assert.equal(page.total.textContent, '$112.71');
-    assert.equal(page.fee.textContent, '$5.37');
+    assert.equal(page.total.textContent, '$102.21');
+    assert.equal(page.fee.textContent, '$4.87');
     page.coupon.value = 'different';
     page.coupon.change();
-    assert.equal(page.total.textContent, '$138.96');
+    assert.equal(page.total.textContent, '$128.46');
     assert.equal(page.couponStatus.textContent, '');
 });
 
 test('invalid codes produce a popup even when complimentary coupons are disabled', async () => {
-    const settings = { ...pricing, adultCents: 3000, childCents: 2000, ticketPricingVersion: 2,
-        feePercent: 5, earlyBirdCode: 'Early Bird', earlyBirdDeadline: Date.parse('2027-01-01T05:00:00Z'),
-        earlyBirdAdultCents: 2500, earlyBirdChildCents: 1500, couponEnabled: false };
+    const settings = { ...pricing, adultCents: 2500, childCents: 2000, ticketPricingVersion: 2,
+        feePercent: 5, earlyBirdCode: 'Early Bird', earlyBirdDeadline: Date.parse('2027-01-15T05:00:00Z'),
+        earlyBirdAdultCents: 2000, earlyBirdChildCents: 1500, couponEnabled: false };
     const page = await setupPage([{ ok: false, body: { code: 'INVALID_COUPON' } }], new Map(), settings);
     page.coupon.value = 'wrong';
     await page.apply.click();
     assert.match(page.alerts[0], /Invalid coupon/);
-    assert.equal(page.total.textContent, '$138.96');
+    assert.equal(page.total.textContent, '$128.46');
 });
 
 test('individual coupons discount all tickets but not donation or its fee', async () => {
-    const settings = { ...pricing, adultCents: 3000, childCents: 2000, ticketPricingVersion: 2,
-        feePercent: 5, earlyBirdCode: 'Early Bird', earlyBirdDeadline: Date.parse('2027-01-01T05:00:00Z'),
-        earlyBirdAdultCents: 2500, earlyBirdChildCents: 1500, couponEnabled: true, ticketsEnabled: true };
+    const settings = { ...pricing, adultCents: 2500, childCents: 2000, ticketPricingVersion: 2,
+        feePercent: 5, earlyBirdCode: 'Early Bird', earlyBirdDeadline: Date.parse('2027-01-15T05:00:00Z'),
+        earlyBirdAdultCents: 2000, earlyBirdChildCents: 1500, couponEnabled: true, ticketsEnabled: true };
     const page = await setupPage([{ ok: true, body: { valid: true, kind: 'individual' } }], new Map(), settings);
     page.coupon.value = 'OCOA-ABCDEF0123456789ABCDEF01';
     await page.apply.click();
@@ -480,9 +480,9 @@ test('individual coupons discount all tickets but not donation or its fee', asyn
 });
 
 test('a legacy pending checkout without a cancellation token stays locked', async () => {
-    const settings = { ...pricing, adultCents: 3000, childCents: 2000, ticketPricingVersion: 2,
-        feePercent: 5, earlyBirdCode: 'Early Bird', earlyBirdDeadline: Date.parse('2027-01-01T05:00:00Z'),
-        earlyBirdAdultCents: 2500, earlyBirdChildCents: 1500, couponEnabled: true, ticketsEnabled: true };
+    const settings = { ...pricing, adultCents: 2500, childCents: 2000, ticketPricingVersion: 2,
+        feePercent: 5, earlyBirdCode: 'Early Bird', earlyBirdDeadline: Date.parse('2027-01-15T05:00:00Z'),
+        earlyBirdAdultCents: 2000, earlyBirdChildCents: 1500, couponEnabled: true, ticketsEnabled: true };
     const registrationPath = `/tickets/${'a'.repeat(48)}`;
     const previous = { ...selection, registrantName: 'Existing', registrantEmail: 'old@example.com' };
     const storage = new Map([['checkout-test', JSON.stringify({
@@ -491,7 +491,7 @@ test('a legacy pending checkout without a cancellation token stays locked', asyn
     const page = await setupPage([
         { ok: true, body: { state: 'pending', environment: 'production' } },
     ], storage, settings);
-    assert.equal(page.total.textContent, '$138.96');
+    assert.equal(page.total.textContent, '$128.46');
     assert.equal(page.adults.disabled, true);
     assert.equal(page.button.disabled, true);
     assert.match(page.status.textContent, /cannot be canceled automatically/);
@@ -544,15 +544,15 @@ test('buyers can edit their selection only after the previous Square link is can
 });
 
 test('canceled individual coupon checkout informs the buyer that the code remains reserved', async () => {
-    const settings = { ...pricing, adultCents: 3000, childCents: 2000, ticketPricingVersion: 2,
-        feePercent: 5, earlyBirdCode: 'Early Bird', earlyBirdDeadline: Date.parse('2027-01-01T05:00:00Z'),
-        earlyBirdAdultCents: 2500, earlyBirdChildCents: 1500, couponEnabled: true, ticketsEnabled: true };
+    const settings = { ...pricing, adultCents: 2500, childCents: 2000, ticketPricingVersion: 2,
+        feePercent: 5, earlyBirdCode: 'Early Bird', earlyBirdDeadline: Date.parse('2027-01-15T05:00:00Z'),
+        earlyBirdAdultCents: 2000, earlyBirdChildCents: 1500, couponEnabled: true, ticketsEnabled: true };
     const previous = { ...selection, couponCode: 'OCOA-ABCDEF0123456789ABCDEF01',
         registrantName: 'Test', registrantEmail: 'test@example.com' };
     const storage = new Map([['checkout-test', JSON.stringify({ request: previous, config: settings, cancelToken: 'signed-token' })]]);
     const page = await setupPage([{ ok: true, body: { cancelled: true, individualCouponHeld: true } }], storage, settings);
     assert.equal(page.coupon.value, '');
-    assert.equal(page.total.textContent, '$138.96');
+    assert.equal(page.total.textContent, '$128.46');
     assert.match(page.status.textContent, /remains reserved for organizer review/);
     assert.equal(page.adults.disabled, false);
 });
