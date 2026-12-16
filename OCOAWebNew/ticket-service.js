@@ -304,7 +304,8 @@ class TicketService {
         if (tickets.length !== registration.adults + registration.children) throw new Error('Ticket email has an incomplete ticket set.');
         const sandbox = this.config.environment === 'sandbox';
         const attachments = [];
-        const lines = [`Hello ${registration.registrant_name},`, '',
+        const lines = [`Hello ${registration.registrant_name},`,
+            'Thank you for purchasing tickets to our event! We look forward to seeing you there!', '',
             '2027 Chinese New Year Gala - January 30, 2027, 2:00-4:00 PM',
             ...(sandbox ? ['SANDBOX TEST ONLY. These tickets do not grant real admission.', ''] : ['']),
             `Registration: ${this.config.publicOrigin}/tickets/${registration.booking_token}`,
