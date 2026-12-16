@@ -142,16 +142,17 @@
         <p><span class="lang-en">Choose your tickets and optional donation. Square collects buyer contact details and provides your payment receipt.</span><span class="lang-zh">请选择门票和自愿捐款金额。Square 将收集买家联系方式并提供付款收据。</span></p>
         <form id="ticketForm">
           <div class="ticket-quantities">
-            <label for="ticketAdults"><span class="lang-en">Adults · $25 each</span><span class="lang-zh">成人 · 每张 $25</span>
+            <label for="ticketAdults"><span class="lang-en">Adult · $25 each</span><span class="lang-zh">成人 · 每张 $25</span>
               <input id="ticketAdults" type="number" min="0" max="10" step="1" value="1" required />
             </label>
-            <label for="ticketChildren"><span class="lang-en">Children · $20 each</span><span class="lang-zh">儿童 · 每张 $20</span>
+            <label for="ticketChildren"><span class="lang-en">Child · $20 each</span><span class="lang-zh">儿童 · 每张 $20</span>
               <input id="ticketChildren" type="number" min="0" max="10" step="1" value="0" required />
             </label>
             <label for="ticketDonation"><span class="lang-en">Optional donation · USD</span><span class="lang-zh">自愿捐款 · 美元</span>
               <input id="ticketDonation" type="text" inputmode="decimal" maxlength="8" value="0" aria-describedby="ticketHelp ticketError" />
             </label>
           </div>
+          <p class="ticket-admission-note"><span class="lang-en">Free admission for child 4 and below.</span><span class="lang-zh">4岁及以下儿童免费入场。</span></p>
           <div id="ticketCouponFields" hidden>
             <div class="ticket-coupon-controls">
               <label for="ticketCoupon"><span class="lang-en">Coupon code</span><span class="lang-zh">优惠码</span>
@@ -192,10 +193,10 @@
         <p><span class="lang-en">Sandbox only: no real payment or ticket. Square will collect buyer contact details; use a Square test card.</span><span class="lang-zh">仅供沙盒测试：不会产生真实付款或出票。Square 将收集买家联系方式；请使用 Square 测试卡。</span></p>
         <form id="hostedTicketForm">
           <div class="ticket-quantities">
-            <label for="hostedAdults"><span class="lang-en">Adults · $25 each</span><span class="lang-zh">成人 · 每张 $25</span>
+            <label for="hostedAdults"><span class="lang-en">Adult · $25 each</span><span class="lang-zh">成人 · 每张 $25</span>
               <input id="hostedAdults" type="number" min="0" max="10" step="1" value="1" required />
             </label>
-            <label for="hostedChildren"><span class="lang-en">Children · $15 each</span><span class="lang-zh">儿童 · 每张 $15</span>
+            <label for="hostedChildren"><span class="lang-en">Child · $15 each</span><span class="lang-zh">儿童 · 每张 $15</span>
               <input id="hostedChildren" type="number" min="0" max="10" step="1" value="0" required />
             </label>
             <label for="hostedDonation"><span class="lang-en">Optional donation · USD</span><span class="lang-zh">自愿捐款 · 美元</span>
@@ -221,10 +222,10 @@
         </div>
         <form id="paymentForm">
           <div class="ticket-quantities">
-            <label for="adultQuantity"><span class="lang-en">Adults · $30 each</span><span class="lang-zh">成人 · 每张 $30</span>
+            <label for="adultQuantity"><span class="lang-en">Adult · $30 each</span><span class="lang-zh">成人 · 每张 $30</span>
               <input id="adultQuantity" type="number" min="0" max="10" step="1" value="1" required />
             </label>
-            <label for="childQuantity"><span class="lang-en">Children · $15 each</span><span class="lang-zh">儿童 · 每张 $15</span>
+            <label for="childQuantity"><span class="lang-en">Child · $15 each</span><span class="lang-zh">儿童 · 每张 $15</span>
               <input id="childQuantity" type="number" min="0" max="10" step="1" value="0" required />
             </label>
             <label for="donationAmountTicket"><span class="lang-en">Optional donation · USD</span><span class="lang-zh">自愿捐款 · 美元</span>

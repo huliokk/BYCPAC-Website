@@ -76,6 +76,7 @@ body::before {
 .sandbox-checkout p, .sandbox-checkout form { margin-top: 1rem; }
 .ticket-quantities { display: flex; flex-wrap: wrap; gap: 20px; }
 .ticket-quantities label { display: flex; flex-direction: column; gap: 6px; }
+.ticket-admission-note { margin: 8px 0 16px !important; font-size: 0.9rem; color: var(--text-muted); }
 .ticket-quantities input {
   width: 130px;
   padding: 10px;
