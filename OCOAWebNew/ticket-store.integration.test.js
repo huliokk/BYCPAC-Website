@@ -209,7 +209,8 @@ test('PostgreSQL persists unique confirmed tickets, atomic admission and leased 
             await stores[0].finishEmail(correction.id, null, 'HTTP_403', rejectedClaim.lease_token);
             await assert.rejects(stores[0].correctRejectedEmail(correction.booking_token, payload.to[0], payload.from), /already targets/);
             const corrections = await Promise.allSettled(Array.from({ length: 6 }, (_, index) =>
-                stores[index % 2].correctRejectedEmail(correction.booking_token, 'corrected@example.com', 'new-sender@example.com', 'gmail', ['ocoatickets@gmail.com'])));
+                stores[index % 2].correctRejectedEmail(correction.booking_token, 'corrected@example.com', 'new-sender@example.com', 'gmail',
+                    ['ocoatickets@gmail.com', 'ocoa45069@gmail.com'])));
             assert.equal(corrections.filter(attempt => attempt.status === 'fulfilled').length, 1);
             for (const attempt of corrections.filter(attempt => attempt.status === 'rejected')) assert.equal(attempt.reason.status, 409);
             const corrected = await stores[0].byId(correction.id);
@@ -221,7 +222,8 @@ test('PostgreSQL persists unique confirmed tickets, atomic admission and leased 
             assert.equal(corrected.email_provider, 'gmail');
             assert.notEqual(corrected.email_key, rejectedClaim.email_key);
             assert.equal(corrected.email_first_attempt, null);
-            assert.deepEqual(corrected.email_payload, { ...rejectedPayload, from: 'new-sender@example.com', to: ['corrected@example.com'], bcc: ['ocoatickets@gmail.com'] });
+            assert.deepEqual(corrected.email_payload, { ...rejectedPayload, from: 'new-sender@example.com',
+                to: ['corrected@example.com'], bcc: ['ocoatickets@gmail.com', 'ocoa45069@gmail.com'] });
             assert.equal(corrected.email_history.length, 1);
             assert.equal(corrected.email_history[0].previous_attempts_rejected, true);
             assert.equal(corrected.email_history[0].key, rejectedClaim.email_key);

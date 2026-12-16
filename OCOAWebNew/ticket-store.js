@@ -322,7 +322,8 @@ class TicketStore {
                 Array.isArray(previous.to) && previous.to.length === 1 && previous.to[0] === email) {
                 throw couponError('This email already targets that address. Normal retries preserve its existing delivery key.', 409);
             }
-            if (!Array.isArray(bcc) || bcc.length !== 1 || typeof bcc[0] !== 'string' || !bcc[0]) {
+            if (!Array.isArray(bcc) || !bcc.length ||
+                bcc.some(address => typeof address !== 'string' || !address.trim())) {
                 throw new Error('Ticket email BCC is required.');
             }
             const payload = { ...previous, from, to: [email], bcc };
