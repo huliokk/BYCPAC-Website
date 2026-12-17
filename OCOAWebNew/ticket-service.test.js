@@ -403,6 +403,18 @@ test('production ticket emails use live URLs and omit sandbox-only admission war
     }
 });
 
+test('ticket emails thank donors only when the registration includes a donation', async () => {
+    const { store, registration } = fixture();
+    const service = new TicketService(config, store, null);
+    const gratitude = 'Thank you for your generous donation! Your support means a great deal to us and helps make our event possible.';
+    registration.donation_cents = 1;
+    const donorEmail = await service.emailPayload(registration);
+    assert.ok(donorEmail.text.includes(`We look forward to seeing you there!\n${gratitude}\n`));
+    registration.donation_cents = 0;
+    const nonDonorEmail = await service.emailPayload(registration);
+    assert.ok(!nonDonorEmail.text.includes(gratitude));
+});
+
 test('ticket email preserves payload and provider idempotency across failures and stops after acceptance', async () => {
     const { store, registration, tickets } = fixture();
     Object.assign(registration, { state: 'free', order_id: 'order-1', email_state: 'pending' });
