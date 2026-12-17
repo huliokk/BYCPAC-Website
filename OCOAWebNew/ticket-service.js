@@ -304,7 +304,7 @@ class TicketService {
         if (tickets.length !== registration.adults + registration.children) throw new Error('Ticket email has an incomplete ticket set.');
         const sandbox = this.config.environment === 'sandbox';
         const attachments = [];
-        const lines = [`Hello ${registration.registrant_name},`,
+        const lines = [`Hello ${registration.registrant_name},`, '',
             'Thank you for purchasing tickets to our event! We look forward to seeing you there!',
             ...(registration.donation_cents > 0
                 ? ['Thank you for your generous donation! Your support means a great deal to us and helps make our event possible.'] : []),

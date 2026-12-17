@@ -390,7 +390,7 @@ test('production ticket emails use live URLs and omit sandbox-only admission war
     const service = new TicketService(production, store, null);
     const payload = await service.emailPayload(registration);
     assert.equal(payload.subject, '2027 Gala ticket QR codes');
-    assert.ok(payload.text.startsWith(`Hello ${registration.registrant_name},\nThank you for purchasing tickets to our event! We look forward to seeing you there!\n`));
+    assert.ok(payload.text.startsWith(`Hello ${registration.registrant_name},\n\nThank you for purchasing tickets to our event! We look forward to seeing you there!\n`));
     assert.deepEqual(payload.bcc, ['ocoatickets@gmail.com', 'ocoa45069@gmail.com']);
     assert.ok(!/sandbox|do not grant real admission/i.test(payload.text));
     assert.ok(payload.text.includes(`${production.publicOrigin}/tickets/${registration.booking_token}`));
@@ -436,7 +436,7 @@ test('ticket email preserves payload and provider idempotency across failures an
     assert.equal(registration.email_state, 'accepted');
     const payload = JSON.parse(requests[0].body);
     assert.equal(payload.subject, 'SANDBOX TEST - 2027 Gala ticket QR codes');
-    assert.ok(payload.text.startsWith(`Hello ${registration.registrant_name},\nThank you for purchasing tickets to our event! We look forward to seeing you there!\n`));
+    assert.ok(payload.text.startsWith(`Hello ${registration.registrant_name},\n\nThank you for purchasing tickets to our event! We look forward to seeing you there!\n`));
     assert.ok(payload.text.includes('SANDBOX TEST ONLY. These tickets do not grant real admission.'));
     assert.deepEqual(payload.to, [input.registrantEmail]);
     assert.deepEqual(payload.bcc, ['ocoatickets@gmail.com', 'ocoa45069@gmail.com']);
